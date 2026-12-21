@@ -129,3 +129,5 @@ Reset and Read Local Version timed out. Both accessories returned after manual r
 Version 0.3.5 changes the delay for the matched clone. Keep the helper and its caller together on the same verified page.
 
 Reset and version detection succeeded, all 13 edits applied and 687 ACL packets arrived. The mouse reconnected automatically. The speaker needed a click.
+
+Both boots took 232 ms from configuration to Reset. The second yielded 71 ATT notifications and no HCI events. Manual recovery restored mouse input and the stereo route. Cold boot remains untested.
