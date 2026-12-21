@@ -32,6 +32,21 @@
 //  controller: hci_sync.c requires the driver opt-in quirk
 //  HCI_QUIRK_SYNC_FLOWCTL_SUPPORTED, which btusb does not set.)
 //
+//  Problem 3 - events that fill whole packets stall (verified on hardware)
+//  -----------------------------------------------------------------------
+//  bluetoothd reads HCI events from the interrupt-IN endpoint 272 bytes at a
+//  time (max packet size 16 rounded up past 256).  Such a read completes only
+//  on a short or zero-length packet, and the clone sends no zero-length packet
+//  after an event that exactly fills its packets (e.g. the 16-byte Read Local
+//  Extended Features reply), so that event waits for the next one while
+//  bluetoothd's command times out.  Linux btusb reads one packet at a time.
+//
+//  Problem 4 - Set Controller To Host Flow Control (verified on hardware)
+//  -----------------------------------------------------------------------
+//  The clone advertises 0x0C31 but never answers it, and answers no further
+//  command until it is replugged.  bluetoothd sends it in its init chain.
+//  Linux never sends 0x0C31.
+//
 //  Fix
 //  ---
 //  In memory, when the containing code page of /usr/sbin/bluetoothd is
@@ -47,6 +62,15 @@
 //                          "command not supported by this controller" path and
 //                          continues; nothing is sent to the controller and no
 //                          HCI event is fabricated.
+//    * event-read-size   : the event read size computation becomes NOPs, so
+//                          every interrupt-IN read is one max-size packet.
+//                          bluetoothd's own reassembler joins longer events.
+//    * gate-0c31-init    : the 0x0C31 init step does not send the command; it
+//                          calls its own completion callback with the status
+//                          that callback already treats as "HostFlowControl
+//                          unsupported (ignoring)", which advances the init
+//                          chain as for a controller that rejects 0x0C31.
+//                          (A 0x274 gate would abort the chain here.)
 //  Nothing on disk is modified; removing the boot argument or the kext reverts
 //  everything at the next bluetoothd launch.
 //
@@ -62,7 +86,9 @@
 //    occur a second time in the page, and the page must belong to
 //    /usr/sbin/bluetoothd.  Anything else (another build, another binary, an
 //    unexpected byte) leaves the page untouched and is logged.
-//  * Only the bytes listed as "edit" are written (1 or 5 bytes per site).
+//  * Only the bytes listed as "edit" are written (1 to 12 bytes per site).
+//  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31) and keeps
+//    the transport fixes (bmRequestType, event read size).
 //
 
 #include <Headers/plugin_start.hpp>

@@ -9,3 +9,5 @@ The dongle stalled all three interface requests and answered all three device re
 A 16-byte event can sit in a larger read while the host waits for another packet. Read one packet and let the daemon reassemble longer events.
 
 The full-length reply now gets through. The next hang occurs at Set Controller To Host Flow Control.
+
+Use the existing unsupported-command continuation so the setup chain can advance.

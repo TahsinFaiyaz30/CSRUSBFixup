@@ -10,9 +10,9 @@
 //  All sites verified on /usr/sbin/bluetoothd from macOS 15.8.4 (24H326),
 //  x86_64 code directory hash (CDHash) 73fd548983cae80c90d23d27c632b03d342a0d53.
 //  x86_64 slice at fat offset 0x4000, so in-page offsets equal slice offsets.
-//  The four pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
-//  0x162000) were checked against Apple's signed page hashes in that code
-//  directory.
+//  The five pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
+//  0x149000, 0x162000) were checked against Apple's signed page hashes in that
+//  code directory.
 //  Note: a plain read() of bluetoothd can return bytes BlueToolFixup patched in
 //  the page cache (board-id, vendor/chipset checks), so a whole-file SHA-256 is
 //  not a stable identity; the CDHash and the signed page hashes are.
@@ -127,6 +127,43 @@ static const uint8_t kCtxEventReadSize[] = {
 // nopl 0x0(%rax,%rax,1); nopw 0x0(%rax,%rax,1) - ecx keeps the max packet size.
 static const uint8_t kEditEventReadSize[] = {0x0F, 0x1F, 0x44, 0x00, 0x00, 0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00};
 
+// Site 5: init step "SetHostControllerToHostFlowControl" (function 0x100145511),
+// the only sender of table index 0x5D = opcode 0x0C31.  The clone advertises
+// 0x0C31 but never answers it and is wedged afterwards (test-results section 6).
+// A 0x274 gate is NOT safe here: this step reports any sender error to the
+// command chain (0x10021bcbc), which aborts the whole chain.  Instead the edit
+// skips the send and calls the step's own completion callback 0x10014677f
+// ("initCmdHostFlowControlCB") with status 0x2CD, the status that callback
+// already logs as "HCI HostFlowControl unsupported (ignoring)" and turns into
+// success; it then advances the chain (0x100142f0d -> 0x10021bc6c), exactly as
+// for a controller that rejects the command.  Flow control stays at its reset
+// default (off).  The init-command flag (0x100a6a26c), read only by the sender,
+// is no longer set, as in bluetoothd's own steps that complete synchronously.
+// Context VM 0x10014554f .. 0x100145590, fat file offset 0x14954f.
+static const uint8_t kCtxGate0C31Init[] = {
+	0x48, 0x8B, 0x05, 0x0A, 0x4D, 0x92, 0x00,       // mov   rax, [rip+0x924d0a]  ; HCI config
+	0x0F, 0xB6, 0x48, 0x07,                         // movzx ecx, byte [rax+7]    ; Flow_Control_Enable
+	0x8D, 0x51, 0x02,                               // lea   edx, [rcx+2]
+	0x0F, 0xB6, 0xD2,                               // movzx edx, dl
+	0x80, 0x78, 0x08, 0x00,                         // cmp   byte [rax+8], 0
+	0x0F, 0x44, 0xD1,                               // cmove edx, ecx
+	0xC6, 0x05, 0xFE, 0x4C, 0x92, 0x00, 0x01,       // mov   byte [rip+0x924cfe], 1 ; init-command flag <-- edit (+24), 12 bytes
+	0x0F, 0xB6, 0xD2,                               // movzx edx, dl
+	0x48, 0x8D, 0x35, 0x07, 0x12, 0x00, 0x00,       // lea   rsi, [rip+0x1207]    ; callback 0x10014677f
+	0xBF, 0x5D, 0x00, 0x00, 0x00,                   // mov   edi, 0x5d            ; OI_HCICMD_SetHostControllerToHostFlowControl
+	0x31, 0xC0,                                     // xor   eax, eax
+	0xE8, 0xF0, 0x14, 0x00, 0x00,                   // call  0x100146a74          ; send HCI command
+	0xC6, 0x05, 0xE1, 0x4C, 0x92, 0x00, 0x00,       // mov   byte [rip+0x924ce1], 0
+	0x85, 0xC0,                                     // test  eax, eax
+	0x74, 0x51,                                     // je    0x1001455e0          ; return
+	0x89, 0xC3,                                     // mov   ebx, eax             ; error -> abort the chain
+};
+static const uint8_t kEditGate0C31Init[] = {
+	0xBF, 0xCD, 0x02, 0x00, 0x00,                   // mov   edi, 0x2cd           ; "unsupported" status
+	0xE8, 0x0E, 0x12, 0x00, 0x00,                   // call  0x10014677f          ; initCmdHostFlowControlCB
+	0xEB, 0x6D,                                     // jmp   0x1001455e0          ; return
+};
+
 struct PatchSite {
 	const char *id;
 	const char *what;
@@ -148,6 +185,8 @@ static const PatchSite kSites[] = {
 		0x162d6b, kCtxGate0C2FSetter, sizeof(kCtxGate0C2FSetter), 32, kEditNotSupported, sizeof(kEditNotSupported), true},
 	{"event-read-size", "bm3_usb HCI event reads of one max-size packet (272 -> 16 bytes here)",
 		0xd4221, kCtxEventReadSize, sizeof(kCtxEventReadSize), 31, kEditEventReadSize, sizeof(kEditEventReadSize), false},
+	{"gate-0c31-init", "skip Set Controller To Host Flow Control (0x0C31) at init via its own \"unsupported (ignoring)\" callback",
+		0x14954f, kCtxGate0C31Init, sizeof(kCtxGate0C31Init), 24, kEditGate0C31Init, sizeof(kEditGate0C31Init), true},
 };
 
 static constexpr size_t kSiteCount = sizeof(kSites) / sizeof(kSites[0]);
@@ -159,16 +198,18 @@ static constexpr size_t inPage(uint64_t off) { return static_cast<size_t>(off & 
 // Layout checks: every context fits the replace buffer, lies inside one page,
 // and every edit lies inside its context.
 static_assert(sizeof(kCtxBmRequestType) <= kMaxContext && sizeof(kCtxGate0C2FChain) <= kMaxContext &&
-			  sizeof(kCtxGate0C2FSetter) <= kMaxContext && sizeof(kCtxEventReadSize) <= kMaxContext,
-			  "context larger than kMaxContext");
+			  sizeof(kCtxGate0C2FSetter) <= kMaxContext && sizeof(kCtxEventReadSize) <= kMaxContext &&
+			  sizeof(kCtxGate0C31Init) <= kMaxContext, "context larger than kMaxContext");
 static_assert(inPage(0xd1a44) + sizeof(kCtxBmRequestType) <= kCsPageSize, "site 1 crosses a page");
 static_assert(inPage(0x13f547) + sizeof(kCtxGate0C2FChain) <= kCsPageSize, "site 2 crosses a page");
 static_assert(inPage(0x162d6b) + sizeof(kCtxGate0C2FSetter) <= kCsPageSize, "site 3 crosses a page");
 static_assert(inPage(0xd4221) + sizeof(kCtxEventReadSize) <= kCsPageSize, "site 4 crosses a page");
+static_assert(inPage(0x14954f) + sizeof(kCtxGate0C31Init) <= kCsPageSize, "site 5 crosses a page");
 static_assert(14 + sizeof(kEditBmRequestType) <= sizeof(kCtxBmRequestType), "site 1 edit outside context");
 static_assert(25 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FChain), "site 2 edit outside context");
 static_assert(32 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FSetter), "site 3 edit outside context");
 static_assert(31 + sizeof(kEditEventReadSize) <= sizeof(kCtxEventReadSize), "site 4 edit outside context");
+static_assert(24 + sizeof(kEditGate0C31Init) <= sizeof(kCtxGate0C31Init), "site 5 edit outside context");
 
 // Compares the verified context outside the edit window.
 static inline bool contextMatches(const PatchSite &s, const uint8_t *p) {

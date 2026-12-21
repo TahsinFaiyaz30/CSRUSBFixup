@@ -16,7 +16,7 @@ mask() { sed -E 's/(([0-9A-Fa-f]{2}[:-]){3})([0-9A-Fa-f]{2}[:-]){2}[0-9A-Fa-f]{2
   log show --last boot --style compact --predicate 'eventMessage CONTAINS[c] "csrusb"' 2>/dev/null | tail -80
   echo; echo "## bluetoothd log (this boot, filtered)"
   log show --last boot --style compact --predicate 'process == "bluetoothd"' 2>/dev/null | \
-    grep -E -i "dongle|bm3_usb|timedout|timed out|Write_Sco|HCI expected|initCmd|failed initialization|Configuring bluetooth device|THIRD_PARTY|ScoFlow|ignoring error|restart|HCI event timeout|Bluetooth error" | tail -250
+    grep -E -i "dongle|bm3_usb|timedout|timed out|Write_Sco|HCI expected|initCmd|HostFlowControl|InterruptPipeReadCB|Command chain|failed initialization|Configuring bluetooth device|THIRD_PARTY|ScoFlow|ignoring error|restart|HCI event timeout|Bluetooth error" | tail -250
   echo; echo "## bluetoothd restarts this boot"
   log show --last boot --style compact --predicate 'process == "launchd" AND eventMessage CONTAINS "com.apple.bluetoothd"' 2>/dev/null | tail -20
   echo; echo "## system_profiler SPBluetoothDataType"

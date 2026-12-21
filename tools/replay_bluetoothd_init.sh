@@ -13,15 +13,24 @@
 #     it with the kext active. (0x0C2E, its Read counterpart, wedged the clone;
 #     re-enumeration and suspend/resume did not recover it. bluetoothd never
 #     sends 0x0C2E.)
+#   * 0x0C31 Set Controller To Host Flow Control - never answered, and it wedges
+#     this clone (test-results section 6). Gated by CSRUSBFixup site 5
+#     (gate-0c31-init). Pass --confirm-0c31 to send it once, alone, after a
+#     reset, at the very end. That leaves the clone wedged until the next
+#     replug.
 #   * 0x1009 Read BD_ADDR - proven working; avoids printing the address.
 #   * commands that need a live connection handle.
 # Suspects from Linux btusb's fake-CSR quirk list go LAST:
 #   0x0C5B Write Default Erroneous Data Reporting, 0x0C0D Read Stored Link Key.
 #
+# usage: tools/replay_bluetoothd_init.sh [--confirm-0c31]
+#
 # Prerequisites: the dongle was unplugged and plugged back in since the last
 # lock-up; bluetoothd is not using it (bluetoothHostControllerSwitchBehavior
 # is "never", as now); BTstack is not running.
 set -u
+confirm=0
+[ "${1:-}" = "--confirm-0c31" ] && confirm=1
 here="$(cd "$(dirname "$0")/.." && pwd)"
 probe="$here/build/csr_hci_probe"
 if [ ! -x "$probe" ]; then
@@ -46,7 +55,7 @@ steps=(
   20:op200f                       # LE Read Filter Accept List Size    (proven)
   20:op1005                       # Read Buffer Size                   (proven)
   20:op0c33-a7023008001000        # Host Buffer Size (679/48/8/16)
-  20:op0c31-00                    # Set Controller To Host Flow Control (off)
+  #   (0x0C31 Set Controller To Host Flow Control: gated by CSRUSBFixup, see --confirm-0c31)
   # --- configuration chain (0x10013xxxx / 0x10015exxx) ---
   20:op0c24-0c0104                # Write Class of Device              (proven)
   20:op0c0a-00                    # Write PIN Type
@@ -93,6 +102,14 @@ echo
 if grep -q "^STOPPED" "$out"; then
   echo "RESULT: the controller stopped answering (see STOPPED above)."
   echo "        Unplug the dongle, plug it back in, then tell Claude which step stopped."
-else
-  echo "RESULT: every step was answered (or got an event)."
+  exit 1
 fi
+echo "RESULT: every step was answered (or got an event)."
+if [ "$confirm" = 1 ]; then
+  echo
+  echo "CONFIRMATION (--confirm-0c31): reset, then 0x0C31 alone, then version."
+  echo "Expected if 0x0C31 alone wedges the clone: reset answered, 0x0C31 and version silent."
+  "$probe" --seq "20:reset,20:op0c31-00,20:version" 2>&1 | sed 's/^/confirm: /' | tee -a "$out"
+  echo "The clone may now be wedged: replug it before the next test or boot."
+fi
+exit 0
