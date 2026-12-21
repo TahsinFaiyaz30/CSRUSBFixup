@@ -65,3 +65,5 @@ A local callback can receive zero during cleanup even if the controller never se
 The Mac requested multiple advertising instances. The stack rejected that mode for this controller.
 
 The platform check explains the local refusal. A separate receiver is still needed to establish actual transmission.
+
+Packet logs can include private addresses and link keys. Store captures locally and report only aggregate counts.
