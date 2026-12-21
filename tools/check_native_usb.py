@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only checks for 24H326 USB lifecycle, LE retries and wake (analysis §§16–18)."""
+"""Read-only checks for 24H326 USB lifecycle, LE retries and wake (analysis §§16–19)."""
 import hashlib
 from pathlib import Path
 import struct
@@ -172,3 +172,72 @@ for i, (op, name, key) in enumerate(((0x31e287, 0x8bd355, "IOPMSystemSleepType")
     target(op, "48 8d 35", cf_string)
     rebase(cf_string + 16, name)
     check(image.startswith(key.encode() + b"\0", name), key)
+
+# The connectionCancelCb log gives names to these four stack flags.
+pending, restart, cancel, deferred = 0xa588e0, 0xa58905, 0xa588e1, 0xa58908
+for op, pattern, dest in ((0x1d60d0, "0f b6 35", pending), (0x1d60d7, "0f b6 15", restart),
+                          (0x1d60de, "0f b6 0d", cancel), (0x1d60e5, "44 0f b6 05", deferred)):
+    target(op, pattern, dest)
+target(0x1d60ed, "48 8d 3d", 0x89c06b)
+check(image.startswith(b"connectionCancelCb lConnectionInProgress", 0x89c06b), "cancel trace")
+target(0x1d5333, "80 3d", pending, 1)
+expect(0x1d534b, "bb 1d 05 00 00")
+target(0x1d5395, "80 3d", cancel, 1)
+expect(0x1d53ad, "bb 27 05 00 00")
+expect(0x1d5d7d, "85 c0 8b 4d a0 8a 55 10 74 4f")
+target(0x1d5dd6, "c6 05", pending, 1)
+expect(0x1d5ddc, "01")
+target(0x1d5ff3, "85 c0 0f 84", 0x1d6083)
+target(0x1d6083, "c6 05", cancel, 1)
+expect(0x1d6089, "01")
+target(0x1d614b, "81 fb c8 02 00 00 75 4b 80 3d", cancel, 1)
+target(0x1d615c, "80 3d", deferred, 1)
+target(0x1d6163, "0f 84", 0x1d62c6)
+target(0x1d62e5, "48 8d 3d", 0x1da90c)
+target(0x1da9b8, "e8", 0x1d6097)
+target(0x1d619e, "31 c0 88 05", cancel)
+target(0x1d61a6, "88 05", deferred)
+expect(0x1d61ac, "81 fb be 02 00 00 74 1a 85 db")
+target(0x1d61be, "80 3d", pending, 1)
+expect(0x1d61c4, "00 75 bb")
+target(0x1d6182, "c6 05", restart, 1)
+target(0x1d6194, "e8", 0x1e4c1e)
+
+# With restart clear, failed LE completions drop pending and report up.
+target(0x1d8517, "80 3d", restart, 1)
+target(0x1d856d, "31 c0 88 05", pending)
+target(0x1d8575, "88 05", restart)
+expect(0x1d858a, "41 8d 85 42 fd ff ff 83 f8 0b")
+target(0x1d859a, "48 8d 0d", 0x1d8cf4)
+for status, handler in ((702, 0x1d85f9), (709, 0x1d85ae), (712, 0x1d85f9)):
+    delta, = struct.unpack_from("<i", image, 0x1d8cf4 + 4 * (status - 702))
+    check(0x1d8cf4 + delta == handler, f"LE result {status} -> {BASE + handler:#x}")
+target(0x1d8606, "e9", 0x1d8aef)
+target(0x1d8aef, "e8", 0x1e3bc1)
+
+# Cancelled (3) and ordinary failure have different reissue decisions.
+target(0x650697, "48 8d 0d", 0x986c60)
+expect(0x6506d3, "83 b8 60 03 00 00 03")
+expect(0x6506ea, "41 81 fe be 02 00 00 74 15")
+target(0x650ab3, "31 f6 e8", 0x63d71a)
+target(0x650bbe, "4c 63 b7 a0 03 00 00 4d 85 f6 0f 84", 0x650dfc)
+target(0x650bac, "41 81 fe c5 02 00 00 0f 84", 0x650db9)
+target(0x650cf7, "41 81 fe c9 02 00 00 0f 84", 0x650db9)
+target(0x650d04, "41 81 fe c7 02 00 00 0f 85", 0x650f7e)
+expect(0x650de6, "c6 87 29 04 00 00 01 45 31 ed")
+target(0x651024, "31 f6 e8", 0x63d71a)
+expect(0x651039, "41 b5 01")
+target(0x651051, "41 81 fe be 02 00 00 0f 95 c1 08 c1 0f 85", 0x6536ca)
+expect(0x65370a, "4c 63 b0 a0 03 00 00 4d 85 f6 74 30")
+expect(0x653746, "45 84 ed 74 1a")
+for process_list in (0x650dfc, 0x653752):
+    target(process_list, "e8", 0x64d1f4)
+    target(process_list + 12, "e8", 0x64b4b0)
+expect(0x64b59b, "80 bb 29 04 00 00 01 75 39")
+expect(0x6579fa, "c6 80 29 04 00 00 00")
+target(0x657a93, "e8", 0x64b4b0)
+target(0x64ba0d, "48 8d 0d", 0x98c680)
+target(0x64c01c, "e8", 0x1e95cf)
+target(0x1e9729, "e8", 0x1d5304)
+target(0x64c041, "45 85 f6 0f 84", 0x64c25f)
+target(0x64c2a2, "be 01 00 00 00 e8", 0x63d71a)

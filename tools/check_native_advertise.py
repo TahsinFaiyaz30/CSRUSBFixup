@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the advertising control flow in docs/bluetoothd-analysis.md §§12–13.
+"""Check the advertising control flow in docs/bluetoothd-analysis.md §§12–13 and 20.
 
 Reads only the known 24H326 system binary. Offsets below are relative to
 the x86_64 slice. No live process, USB access, or modification is involved.
@@ -161,3 +161,55 @@ expect(0x146dbb, "48 8b 05 46 57 89 00 48 8b 00 48 3b 45 d8 75 1d 44 89 e0")
 expect(0x146dce, "48 81 c4 20 01 00 00 5b 41 5c 41 5e 41 5f 5d c3")
 target(0x1e92a1, "e8", 0x1551c3)
 expect(0x1e92a6, "48 8b 05 5b 32 7f 00")
+
+# 0x2005 is a non-vendor command. During a stack halt a false policy
+# result can leave a zero sender return before any completion is queued.
+target(0x146c7a, "e8", 0x1312de)
+target(0x1312e2, "8a 05", 0xa4f60a)
+expect(0x146c81, "74 57 41 0f b7 47 02 3d 00 fc 00 00 75 30")
+target(0x146cca, "e8", 0x15330f)
+target(0x146ccf, "45 31 e4 84 c0 0f 84", 0x146dbb)
+target(0x153313, "48 8b 05", 0xa4fa00)
+expect(0x153329, "5d ff e0 31 c0 5d c3")
+target(0x08db86, "48 8d 3d", 0x08dd38)
+target(0x08db91, "e9", 0x153302)
+target(0x153306, "48 89 3d", 0xa4fa00)
+target(0x08dd62, "48 8d 05", 0x844610)
+expect(0x08dd69, "66 44 39 24 88 75 24")
+expect(0x08dd94, "48 83 f9 0b 48 8d 51 01 0f 92 c3 48 89 d1 48 83 fa 0c 75 c1")
+expect(0x08de4d, "80 e3 01 89 d8")
+allowed = [struct.unpack_from("<H", image, 0x844610 + 4 * i)[0] for i in range(12)]
+check(allowed == [0xc03, 0xc01, 0xc63, 0x2001, 0xfc1a] + [0xfc5d] * 2 + [0xfdd0] * 5,
+      "no Set Random Address in halted-stack opcode list")
+
+# Same command queue entry for the two sender families.
+expect(0x146d06, "4c 89 75 98")
+target(0x146db3, "e8", 0x152d3a)
+expect(0x146db8, "41 89 c4")
+target(0x14f630, "e8", 0x152d3a)
+expect(0x1e922c, "eb 73")
+target(0x153348, "88 1d", 0xa4f9f4)
+target(0x152d79, "80 3d", 0xa4f9f4, trailing=1)
+target(0x152d7f, "01 0f 85", 0x152ea3)
+target(0x152f5d, "48 8d 3d", 0x884c91)
+check(image.startswith(b"OI_HCICmdQueue_AddCommand failed, BT_MAC_IN_DARK_SLEEP_MODE", 0x884c91),
+      "dark sleep refusal")
+expect(0x152f8e, "bb 7c 0e 00 00")
+target(0x3b00af, "31 ff e8", 0x153330)
+target(0x3b0883, "0f b6 bb 29 05 00 00 e8", 0x153330)
+target(0x3b0b72, "31 ff e8", 0x153330)
+target(0x152ea3, "8b 05", 0xa4f9ec)
+expect(0x152ecd, "39 c8 75 12")
+target(0x152ed4, "e8", 0x0d6fbe)
+expect(0x152ed9, "bb 63 02 00 00")
+target(0x152f1b, "89 05", 0xa4f9ec)
+expect(0x152f2f, "31 db")
+target(0x152f31, "80 3d", 0xa4f9e8, trailing=1)
+expect(0x152f37, "01 75 59")
+target(0x152f3a, "80 3d", 0xa6a301, trailing=1)
+expect(0x152f40, "00 74 50")
+target(0x152f43, "e8", 0x152fc1)
+expect(0x152fa3, "89 d8")
+target(0x15302e, "e8", 0x15a0e7)
+target(0x153033, "85 c0 0f 85", 0x15328f)
+target(0x1532e9, "bf 7b 02 00 00 48 89 c6 e8", 0x0d5b40)

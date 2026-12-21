@@ -55,3 +55,5 @@ Two transfers to a Galaxy S26 Ultra completed. The first sent 506 KB at about 60
 The saved configuration could be restored separately. A working session on XHC1 still leaves repeated reattachment untested.
 
 Follow the cancel and reissue sequence through restart reason 654. Treat wake handling as a separate path.
+
+The Galaxy saw nearby devices during the 45-second window but missed the test service. The client callback was insufficient evidence.
