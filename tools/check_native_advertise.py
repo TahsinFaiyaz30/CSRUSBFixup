@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the advertising control flow in docs/bluetoothd-analysis.md §12.
+"""Check the advertising control flow in docs/bluetoothd-analysis.md §§12–13.
 
 Reads only the known 24H326 system binary. Offsets below are relative to
 the x86_64 slice. No live process, USB access, or modification is involved.
@@ -93,3 +93,71 @@ target(0x625e31, "0f 85", 0x625fb1)
 expect(0x625ee0, "c6 43 29 01")
 expect(0x619aea, "80 7b 29 00 74 45")
 expect(0x61e212, "44 8a 70 29")
+
+
+def short_branch(offset, opcode, dest):
+    delta, = struct.unpack_from("b", image, offset + 1)
+    check(image[offset] == opcode and offset + 2 + delta == dest,
+          f"{BASE + offset:#x} short branch -> {BASE + dest:#x}")
+
+
+def rotation_flag(offset, value):
+    target(offset, "c6 05", 0xa5f3a9, trailing=1)
+    expect(offset + 6, f"{value:02x}")
+
+
+# The start and stop paths consult a busy flag. It is not a success flag.
+rotation_flag(0x1e908c, 1)
+target(0x1eb0dc, "8a 05", 0xa5f3a9)
+for call, busy in ((0x1c5d2f, 0x1c5d47), (0x1c696d, 0x1c6985)):
+    target(call, "e8", 0x1eb041)
+    expect(busy, "bb e9 0f 00 00")
+short_branch(0x1c5d36, 0x74, 0x1c5d86)
+short_branch(0x1c6974, 0x74, 0x1c69cf)
+
+# The real completion saves the result but clears the byte before testing it.
+expect(0x1ec358, "89 fb")
+rotation_flag(0x1ec364, 0)
+expect(0x1ec36b, "85 db")
+short_branch(0x1ec36d, 0x74, 0x1ec3b0)
+short_branch(0x1ec380, 0x74, 0x1ec3b0)
+short_branch(0x1ec3c4, 0xeb, 0x1ec3b0)
+target(0x1ec3b0, "e8", 0x1e5d31)
+
+# The non-command path has its own timer. Both its callback and setup failure
+# also clear the byte and notify the same listeners.
+short_branch(0x1e9211, 0x74, 0x1e922e)
+short_branch(0x1e922c, 0xeb, 0x1e92a1)
+target(0x1e922e, "48 8d 3d", 0x1ec337)
+target(0x1e923b, "e8", 0x21cb23)
+rotation_flag(0x1ec345, 0)
+target(0x1ec34d, "e9", 0x1e5d31)
+rotation_flag(0x1e9295, 0)
+target(0x1e929c, "e8", 0x1e5d31)
+
+# The broadcaster registers a listener which reads the host's address array.
+target(0x6190f4, "48 8d 3d", 0x619156)
+target(0x6190fb, "e8", 0x1e5c42)
+target(0x1e5c49, "0f b7 05", 0xa58a08)
+target(0x1e5cc8, "48 8d 0d", 0xa58a10)
+target(0x1e5d31, "66 83 3d", 0xa58a08, trailing=1)
+target(0x1e5d44, "4c 8d 35", 0xa58a10)
+expect(0x1e5d4e, "49 8b 04 de")
+expect(0x1e5d65, "ff d0")
+target(0x619178, "e8", 0x1ea4ee)
+target(0x1ea4f2, "0f b6 05", 0xa5f348)
+expect(0x1ea4f9, "48 8d 0c c5 00 00 00 00 48 29 c1")
+target(0x1ea504, "48 8d 05", 0xa5f350)
+target(0x1e88c5, "0f b6 05", 0xa5f348)
+target(0x1e88e1, "48 8d 3d", 0xa5f350)
+
+# Example of a synchronous refusal without a callback. This clone advertises
+# the bit, so this path alone does not explain the observed startup failure.
+expect(0xa43360 + 24 * 0xa5 + 2, "05 20 10 19 06 00")
+expect(0x1e921d, "bf a5 00 00 00 48 89 da 31 c0")
+expect(0x146be1, "0f b7 40 04 41 bc 74 02 00 00")
+target(0x146c06, "85 c1 0f 84", 0x146dbb)
+expect(0x146dbb, "48 8b 05 46 57 89 00 48 8b 00 48 3b 45 d8 75 1d 44 89 e0")
+expect(0x146dce, "48 81 c4 20 01 00 00 5b 41 5c 41 5e 41 5f 5d c3")
+target(0x1e92a1, "e8", 0x1551c3)
+expect(0x1e92a6, "48 8b 05 5b 32 7f 00")

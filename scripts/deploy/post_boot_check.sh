@@ -30,6 +30,8 @@ usb_ownership() {
 }
 {
   echo "## macOS"; sw_vers; uname -r; echo "Boot time $(date -r "$start")"
+  echo "Boot epoch $start"
+  echo "Capture epoch $(date +%s)"
   echo "## Bluetooth boot options"
   args="$(nvram boot-args 2>/dev/null | cut -f2- || true)"
   for arg in -btlfxcsrusb -csrusboff -csrusbnogate -liluoff -btlfxoff; do
@@ -48,7 +50,7 @@ usb_ownership() {
   usb_ownership
   echo "## Controller reported by macOS"
   system_profiler SPBluetoothDataType -json -timeout 10 2>/dev/null | /usr/bin/python3 -I -c '
-import json, sys
+import json, re, sys
 groups = json.load(sys.stdin).get("SPBluetoothDataType", [])
 for group in groups:
     if "controller_properties" not in group:
@@ -57,9 +59,13 @@ for group in groups:
     for k in ("state", "transport", "vendorID", "chipset", "firmwareVersion"):
         print(k, c.get("controller_" + k, "unavailable"))
     addr = str(c.get("controller_address") or "").replace(":", "").replace("-", "")
-    print("address", "present" if len(addr)==12 and addr.upper() not in ("000000000000","FFFFFFFFFFFF") else "missing or invalid")
+    valid = re.fullmatch(r"[0-9A-Fa-f]{12}", addr) and addr.upper() not in ("000000000000", "FFFFFFFFFFFF")
+    print("address", "present" if valid else "missing or invalid")
 if any("controller_properties" in g for g in groups):
-    print("connected devices", sum(len(g.get("device_connected") or []) for g in groups))
+    connected = [item for g in groups for item in (g.get("device_connected") or [])]
+    print("connected devices", len(connected))
+    for label, name in (("speaker", "JBL Charge 5"), ("mouse", "MX Master 4")):
+        print("trial", label, "listed" if any(name in item for item in connected) else "unlisted")
 else:
     print("controller properties unavailable")
 ' || echo "Profiler unavailable"
@@ -84,5 +90,5 @@ else:
   boot_logs 'process == "launchd" AND eventMessage CONTAINS "com.apple.bluetoothd"' | tail -20
 } 2>&1 | mask > "$out"
 echo "Wrote $out"
-sed '/^## Kernel log/,$d' "$out" | grep -E 'CSRUSBFixup|^-btlfxcsrusb|^bluetooth|^BT DONGLE10|^\+-o BT|^address |^state |^transport |^chipset |^USB host devices|^connected devices|unavailable$|^Snapshot only|"csrusb-(kernel-match|enabled|gates-enabled|routed|[a-z0-9-]+-(patched|refused|already))"' || true
+sed '/^## Kernel log/,$d' "$out" | grep -E 'CSRUSBFixup|^(Boot|Capture) epoch |^trial (mouse|speaker) |^-btlfxcsrusb|^bluetooth|^BT DONGLE10|^\+-o BT|^address |^state |^transport |^chipset |^USB host devices|^connected devices|unavailable$|^Snapshot only|"csrusb-(kernel-match|enabled|gates-enabled|routed|[a-z0-9-]+-(patched|refused|already))"' || true
 grep '^WARNING log' "$out" || true

@@ -47,3 +47,5 @@ Pointer movement and scrolling worked during playback. The Bluetooth switch in S
 Track the client callback separately from the controller enable command and reception on a second device.
 
 Both paired devices were present after recovery. The snapshot records USB ownership separately from the reported power state.
+
+Separate outgoing connection failures from USB removal. A successful callback alone cannot establish radio transmission.
