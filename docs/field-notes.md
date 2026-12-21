@@ -67,3 +67,5 @@ The Mac requested multiple advertising instances. The stack rejected that mode f
 The platform check explains the local refusal. A separate receiver is still needed to establish actual transmission.
 
 Packet logs can include private addresses and link keys. Store captures locally and report only aggregate counts.
+
+Keep the internal boot volume unchanged, use a separate recovery path and leave controller validation and failure reporting intact.
