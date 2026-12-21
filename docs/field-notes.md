@@ -39,3 +39,5 @@ Only the executable and Info.plist changed between the two staged bundles. The p
 The packaged files matched the 0.3.1 files staged for the native trial.
 
 All eight edits applied. The speaker appeared in discovery. LE retries and an unexpected USB disconnect still occurred.
+
+Once discovery stopped, the saved connection carried audible A2DP audio at 44.1 kHz using SBC.
