@@ -109,3 +109,5 @@ The eleventh edit in 0.3.3 lets a later scan proceed. The normal stopping path a
 The external boot configuration no longer removes the failure flag. A latched failure can prevent controller selection on a later boot.
 
 The executable and property list matched the package. The downgrade rehearsal preserved the protected boot configuration.
+
+Scanning recovered, but inbound ACL traffic was missing. An unexpected system restart followed. The next boot timed out during Reset and version detection. The cause remains unknown.
