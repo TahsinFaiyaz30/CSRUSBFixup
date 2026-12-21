@@ -18,9 +18,13 @@
  * Build:  clang -Wall -O2 -o csr_hci_probe csr_hci_probe.c \
  *             -framework IOKit -framework CoreFoundation
  * Usage:  ./csr_hci_probe [--vid 0x0a12] [--pid 0x0001] [--stop-on-silence]
- *                         [--read-size N] [--seq STEP,STEP,...]
+ *                         [--read-size N] [--gap-ms N] [--seq STEP,STEP,...]
  *   STEP = <bmRequestType hex>:<command>[@<seconds to wait for the event>]
  *   command = reset | version | op<opcode hex>[-<parameter bytes hex>]
+ *   STEP may also be pause<ms> (1..10000, not with --replay): extra idle time.
+ *   --gap-ms N: idle time after every step, 0..1000 (default 100).
+ *   Each step line ends with t=+<ms> since the first step started.
+ *   LE Connection Complete events print their status only, never the address.
  *   --read-size N: bytes requested per interrupt-IN read.  Default 0 = the
  *       endpoint's max packet size (16 on this dongle), as Linux btusb reads;
  *       events are reassembled from the packets.  272 reproduces bluetoothd,
@@ -195,15 +199,20 @@ int main(int argc, char **argv) {
     const char *prefix = getenv("CSRUSB_NAME_PREFIX");
     int inquiry_done = -1, capture_error = 0;
     UInt32 read_size_opt = 0;
+    long gap_ms = 100;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--vid") && i + 1 < argc) vid = (int)strtol(argv[++i], NULL, 0);
+        if (!strcmp(argv[i], "--gap-ms") && i + 1 < argc) {
+            gap_ms = strtol(argv[++i], NULL, 10);
+            if (gap_ms < 0 || gap_ms > 1000) { fprintf(stderr, "--gap-ms must be 0..1000\n"); return 2; }
+        }
+        else if (!strcmp(argv[i], "--vid") && i + 1 < argc) vid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--pid") && i + 1 < argc) pid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--seq") && i + 1 < argc) seq = argv[++i];
         else if (!strcmp(argv[i], "--radio")) radio = 1;
         else if (!strcmp(argv[i], "--replay")) replay = stop_on_silence = 1;
         else if (!strcmp(argv[i], "--stop-on-silence")) stop_on_silence = 1;
         else if (!strcmp(argv[i], "--read-size") && i + 1 < argc) read_size_opt = (UInt32)strtoul(argv[++i], NULL, 0);
-        else { fprintf(stderr, "usage: %s [--vid N] [--pid N] [--stop-on-silence] [--read-size N] [--seq 21:reset,20:version,...]\n", argv[0]); return 2; }
+        else { fprintf(stderr, "usage: %s [--vid N] [--pid N] [--stop-on-silence] [--read-size N] [--gap-ms N] [--seq 21:reset,20:version,...]\n", argv[0]); return 2; }
     }
 
     if (radio && !replay) return 2;
@@ -314,8 +323,18 @@ int main(int argc, char **argv) {
 
     char *s = strdup(seq), *save = NULL;
     int step = 0, ok20 = 0, ok21 = 0, tot20 = 0, tot21 = 0;
+    const CFAbsoluteTime t_start = CFAbsoluteTimeGetCurrent();
     for (char *tok = strtok_r(s, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
         unsigned rt = 0; char what[96] = {0};
+        if (!strncmp(tok, "pause", 5)) {
+            // pause<ms>: idle time added after the previous step's gap.
+            long ms = strtol(tok + 5, NULL, 10);
+            if (replay || ms < 1 || ms > 10000) { printf("bad or disallowed step %s\n", tok); failed = 1; break; }
+            printf("[-] pause %ld ms | t=+%.0f ms\n", ms, (CFAbsoluteTimeGetCurrent() - t_start) * 1000);
+            fflush(stdout);
+            usleep((useconds_t)(ms * 1000));
+            continue;
+        }
         if (sscanf(tok, "%x:%95s", &rt, what) != 2) continue;
         double wait_s = 1.5;
         char *at = strchr(what, '@');
@@ -436,6 +455,9 @@ int main(int argc, char **argv) {
                     inquiry_done = e[2];
                     collecting = 0;
                     printf(" | Inquiry Complete status 0x%02X", e[2]);
+                } else if (n >= 4 && e[0] == 0x3E && (e[2] == 0x01 || e[2] == 0x0A)) {
+                    // LE (Enhanced) Connection Complete: status only, no address.
+                    printf(" | LE Connection Complete status 0x%02X", e[3]);
                 } else if (others < 4) {
                     printf(" | other event 0x%02X len %u", e[0], (unsigned)n);
                     if (n >= 6 && e[0] == 0x0E) printf(" (Command Complete 0x%04X)", e[3] | (e[4] << 8));
@@ -476,7 +498,7 @@ int main(int argc, char **argv) {
         if (zlp == 1) printf(" | ZLP after the %u-byte event", (unsigned)match_len);
         if (zlp == 0) printf(" | NO ZLP after the %u-byte event", (unsigned)match_len);
         if (g_asm_len) printf(" | %u byte(s) of an incomplete event buffered", (unsigned)g_asm_len);
-        printf("\n");
+        printf(" | t=+%.0f ms\n", (CFAbsoluteTimeGetCurrent() - t_start) * 1000);
         int good = (ck == kIOReturnSuccess && matched && (!replay || expected_complete));
         if (inquiry && inquiry_done != 0) good = 0;
         if (radio && good && sent_op == 0x200A && cmdlen == 4 && cmd[3] == 1) {
@@ -494,7 +516,7 @@ int main(int argc, char **argv) {
                    "         until it is unplugged and plugged back in.\n", step, what);
             break;
         }
-        usleep(100000);
+        usleep((useconds_t)(gap_ms * 1000));
     }
     free(s);
     if (radio) {

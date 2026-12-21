@@ -73,3 +73,5 @@ Keep the internal boot volume unchanged, use a separate recovery path and leave 
 A successful LE cancel was followed by eleven refused attempts and a daemon restart. Single-instance advertising reached controller enable in a separate trial.
 
 Changing connection parameters did not prevent the next initiation from failing after a successful cancel.
+
+Use a bounded sequence with no paired peer and confirm that the native stack has released the device first.
