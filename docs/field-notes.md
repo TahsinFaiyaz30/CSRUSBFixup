@@ -105,3 +105,5 @@ After a refused scan start, the observer could stay in Starting. The client rece
 ## 0.3.3
 
 The eleventh edit in 0.3.3 lets a later scan proceed. The normal stopping path and the reported error stay intact.
+
+The external boot configuration no longer removes the failure flag. A latched failure can prevent controller selection on a later boot.
