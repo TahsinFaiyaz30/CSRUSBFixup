@@ -89,3 +89,5 @@ The new bundle and the 0.3.1 reference remained separate. Both directions were c
 All ten edits applied. The controller completed 17 outgoing packets, but no incoming ACL data appeared for roughly 6.7 minutes.
 
 Another connection request reached a different cancel path and triggered reason 654. Pairing the mouse again restored input.
+
+Unexpected removals also occurred on earlier builds during inquiry. The timing alone does not identify the cause.
