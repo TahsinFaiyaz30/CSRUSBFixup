@@ -86,6 +86,8 @@ class ReliabilityTest(unittest.TestCase):
         self.assertIsNone(kernel("HS07@00a00000: other device hardware connection lost"))
         self.assertEqual(kernel("HS07@00a00000: BT DONGLE10: hardware connection lost"),
                          dict(kind="usb_lost", port="00a00000"))
+        self.assertEqual(kernel("HS06@00900000: destroying (BT DONGLE10): hardware port disabled"),
+                         dict(kind="usb_port_disabled", port="00900000"))
         self.assertEqual(kernel("BT DONGLE10@00a00000 endpoint transaction error")["kind"],
                          "usb_transaction_error")
         self.assertEqual(kernel("HS06@00900000: enumerated 0x0a12/0001/8891 (BT DONGLE10 / 10)"),
@@ -126,6 +128,18 @@ class ReliabilityTest(unittest.TestCase):
                  "2026-12-21 04:30:57 -0800 Wake from sleep"]
         data = report.power_events(lines, 1797856254, 1797856260)
         self.assertEqual([row["kind"] for row in data], ["Sleep", "DarkWake", "Wake"])
+
+    def test_direction_and_user_flag_are_distinct(self):
+        def parse(text):
+            return report.classify(entry(text))
+        self.assertIsNone(parse("ACL connected aclConnectCfm for device name status 0"))
+        prefix = "ACL connected aclConnectCfm for device name status "
+        self.assertEqual(parse(prefix + "0 incoming 1"),
+                         dict(kind="classic_direction", pid=42, status=0, incoming=True))
+        self.assertEqual(parse(prefix + "10709 incoming 0"),
+                         dict(kind="classic_direction", pid=42, status=10709, incoming=False))
+        self.assertTrue(parse("ConnectDevice start: Peer name < UserInitiated >")["user_flag"])
+        self.assertFalse(parse("ConnectDevice start: Peer name")["user_flag"])
 
 
 if __name__ == "__main__":

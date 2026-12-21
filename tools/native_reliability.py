@@ -23,6 +23,8 @@ TERMS = {
     "USBDeviceReEnumerate() returned": "reenumeration_request",
     "InterruptPipeReadCB failed": "interrupt_error",
     "BulkPipeReadCB failed": "bulk_error",
+    "ConnectDevice start:": "connection_request",
+    "ACL connected aclConnectCfm": "classic_direction",
     "ACL connected:": "classic_connection_result",
     "ACL disconnected:": "classic_disconnected",
     "handleConnectionCompleteCallback": "le_connection_result",
@@ -83,13 +85,15 @@ def classify(record):
             return None
         if "hardware connection lost" in message:
             kind = "usb_lost"
+        elif "hardware port disabled" in message:
+            kind = "usb_port_disabled"
         elif "enumerated 0x0a12/0001/8891" in message:
             kind = "usb_enumerated"
         elif "transaction error" in message:
             kind = "usb_transaction_error"
         else:
             return None
-        port = re.search(r"(?:BT DONGLE10|HS\d+)@([a-fA-F0-9]{8})", message)
+        port = re.search(r"(?:BT DONGLE10|HS\d+|AppleUSB20XHCIPort)@([a-fA-F0-9]{8})", message)
         return dict(kind=kind, port=port[1].lower() if port else None)
     if process != "bluetoothd":
         return None
@@ -97,6 +101,15 @@ def classify(record):
         if term not in message:
             continue
         event = dict(kind=kind, pid=record.get("processID"))
+        if kind == "connection_request":
+            # Absence of this flag does not prove a background reconnect.
+            event["user_flag"] = "UserInitiated" in message
+        if kind == "classic_direction":
+            # bluetoothd also emits a line without the direction. Ignore that copy.
+            match = re.search(r"\bstatus (\d+) incoming ([01])\b", message)
+            if not match:
+                return None
+            event.update(status=int(match[1]), incoming=match[2] == "1")
         # A status 702 after a cancel is not an independent failed connection.
         if kind in ("classic_connection_result", "le_connection_result", "restart_request",
                     "classic_disconnected", "advertiser_error", "address_error"):

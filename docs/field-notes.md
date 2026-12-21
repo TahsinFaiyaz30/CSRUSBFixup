@@ -49,3 +49,5 @@ Track the client callback separately from the controller enable command and rece
 Both paired devices were present after recovery. The snapshot records USB ownership separately from the reported power state.
 
 Separate outgoing connection failures from USB removal. A successful callback alone cannot establish radio transmission.
+
+Two transfers to a Galaxy S26 Ultra completed. The first sent 506 KB at about 60 KB/s. Moving ports required retries before both accessories worked again.
