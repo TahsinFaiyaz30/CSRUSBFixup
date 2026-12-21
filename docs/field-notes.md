@@ -37,3 +37,5 @@ Keep the original send path for supported controllers. This brings 0.3.1 to eigh
 Only the executable and Info.plist changed between the two staged bundles. The previous build remained available for rollback.
 
 The packaged files matched the 0.3.1 files staged for the native trial.
+
+All eight edits applied. The speaker appeared in discovery. LE retries and an unexpected USB disconnect still occurred.
