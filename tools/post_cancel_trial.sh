@@ -2,7 +2,8 @@
 # post_cancel_trial.sh - what does the clone need after LE Create Connection
 # Cancel before it accepts a new LE Create Connection? (analysis §23)
 #
-# Run as: sudo tools/post_cancel_trial.sh
+# Run as: sudo tools/post_cancel_trial.sh [round1|round2]
+# round1 (default): delays and first candidates. round2: lighter clears.
 #
 # 1. Records the two Bluetooth NVRAM values and refuses unless they are
 #    switch "always%00" and failed flag "%00".
@@ -10,8 +11,9 @@
 #    the dongle. Waits until no process owns the HCI interfaces.
 # 3. Runs csr_hci_probe as the owner (not root) with standard LE commands
 #    only: Reset, event masks, LE host support, filter list with one fresh
-#    random static address of no real device, Create Connection, Cancel,
-#    Scan Enable off. No pairing, no peer data, no address is printed.
+#    random static address of no real device, Create Connection, Cancel and
+#    the candidate commands below. No pairing and no peer data. The probe
+#    echoes each command, including that random address of no device.
 # 4. Always restores the switch to its recorded value and restarts
 #    bluetoothd, even when a step fails, then waits for it to own the
 #    dongle again and prints both NVRAM values.
@@ -20,11 +22,13 @@
 set -u
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
 owner=${SUDO_USER:?run through sudo from the owner account}
+round=${1:-round1}
+case "$round" in round1|round2) ;; *) echo "usage: $0 [round1|round2]" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")/.." && pwd)
 probe="$here/build/csr_hci_probe"
 umask 077
 stamp=$(date +%Y%m%d-%H%M%S)
-out="$here/test-results/raw/post-cancel-$stamp.txt"
+out="$here/test-results/raw/post-cancel-$round-$stamp.txt"
 : > "$out"; chown "$owner" "$out"
 log() { echo "$(date +%T) $*" | tee -a "$out"; }
 
@@ -82,7 +86,7 @@ done
 if [ -n "$o" ]; then log "dongle still owned by $o, probe not run"; exit 1; fi
 log "dongle free"
 
-# Fresh random static address (top bits 11) of no real device. Never printed.
+# Fresh random static address (top bits 11) of no real device.
 dummy=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 last=$(printf '%02x' $(( 0x${dummy#??????????} | 0xC0 )))
 dummy=${dummy%??}$last
@@ -96,6 +100,19 @@ run() {  # name, sequence
     log "block $1"
     sudo -u "$owner" "$probe" --gap-ms 5 --seq "$2" 2>&1 | tee -a "$out"
 }
+if [ "$round" = round2 ]; then
+    # Does anything lighter than Reset clear the refusal? Each block starts
+    # from Reset, reproduces it, sends candidates, retries, and cleans up.
+    scanp="20:op200b-00300030000000"
+    run D1-le-host-toggle "$setup,$cc,pause1000,$cancel,$cc,20:op0c6d-0000,20:op0c6d-0101,$cc,$cancel"
+    run D2-scan-cycle "$setup,$cc,pause1000,$cancel,$cc,$scanp,20:op200c-0100,pause500,20:op200c-0000,$cc,$cancel"
+    run D3-adv-off "$setup,$cc,pause1000,$cancel,$cc,20:op200a-00,$cc,$cancel"
+    run D4-masks "$setup,$cc,pause1000,$cancel,$cc,20:op0c01-ffffffffffffff3f,20:op2001-1f00000000000000,$cc,$cancel"
+    run D5-reads "$setup,$cc,pause1000,$cancel,$cc,20:op201c,20:op2002,20:op2003,20:op200f,$cc,$cancel"
+    run E-reset "$setup,$cc,pause1000,$cancel,20:reset@3,20:reset@3"
+    log "probe finished"
+    exit 0
+fi
 # A: reproduce, then the same command after growing idle times.
 run A "$setup,$cc,pause1000,$cancel,$cc,pause100,$cc,pause250,$cc,pause500,$cc,pause1000,$cc,pause2000,$cc,pause5000,$cc,$cancel"
 # B: one candidate command between the cancel and the next attempt.

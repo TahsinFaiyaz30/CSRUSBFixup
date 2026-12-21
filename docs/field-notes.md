@@ -75,3 +75,5 @@ A successful LE cancel was followed by eleven refused attempts and a daemon rest
 Changing connection parameters did not prevent the next initiation from failing after a successful cancel.
 
 Use a bounded sequence with no paired peer and confirm that the native stack has released the device first.
+
+Try a second group of commands after cancellation and preserve the original response codes.
