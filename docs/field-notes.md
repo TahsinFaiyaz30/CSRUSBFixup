@@ -93,3 +93,5 @@ Another connection request reached a different cancel path and triggered reason 
 Unexpected removals also occurred on earlier builds during inquiry. The timing alone does not identify the cause.
 
 With full-duty scanning the speaker timed out. A 48-unit window in a 480-unit interval leaves airtime for Classic traffic.
+
+Check playback while the mouse is off, then verify HID input and scanning when it returns. Count genuine cancellations separately.
