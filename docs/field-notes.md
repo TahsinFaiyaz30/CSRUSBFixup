@@ -7,3 +7,5 @@ These observations cover one USB clone on one x86_64 OpenCore system. All tests 
 The dongle stalled all three interface requests and answered all three device requests. The first 0.2.0 build covers that change and the two flow-control callers.
 
 A 16-byte event can sit in a larger read while the host waits for another packet. Read one packet and let the daemon reassemble longer events.
+
+The full-length reply now gets through. The next hang occurs at Set Controller To Host Flow Control.
