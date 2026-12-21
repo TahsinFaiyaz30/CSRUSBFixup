@@ -87,3 +87,5 @@ Version 0.3.2 skips two timer-driven calls to cancel. Explicit disconnect and ad
 The new bundle and the 0.3.1 reference remained separate. Both directions were checked before the next boot.
 
 All ten edits applied. The controller completed 17 outgoing packets, but no incoming ACL data appeared for roughly 6.7 minutes.
+
+Another connection request reached a different cancel path and triggered reason 654. Pairing the mouse again restored input.
