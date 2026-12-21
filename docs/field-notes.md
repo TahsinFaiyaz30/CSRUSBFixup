@@ -61,3 +61,5 @@ The Galaxy saw nearby devices during the 45-second window but missed the test se
 The source and test notes were recoverable without the original installation. No second radio trial took place at this point.
 
 A local callback can receive zero during cleanup even if the controller never sent a successful response.
+
+The Mac requested multiple advertising instances. The stack rejected that mode for this controller.
