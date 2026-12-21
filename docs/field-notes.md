@@ -51,3 +51,5 @@ Both paired devices were present after recovery. The snapshot records USB owners
 Separate outgoing connection failures from USB removal. A successful callback alone cannot establish radio transmission.
 
 Two transfers to a Galaxy S26 Ultra completed. The first sent 506 KB at about 60 KB/s. Moving ports required retries before both accessories worked again.
+
+The saved configuration could be restored separately. A working session on XHC1 still leaves repeated reattachment untested.
