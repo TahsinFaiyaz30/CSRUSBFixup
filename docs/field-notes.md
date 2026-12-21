@@ -127,3 +127,5 @@ Reset and Read Local Version timed out. Both accessories returned after manual r
 ## 0.3.5
 
 Version 0.3.5 changes the delay for the matched clone. Keep the helper and its caller together on the same verified page.
+
+Reset and version detection succeeded, all 13 edits applied and 687 ACL packets arrived. The mouse reconnected automatically. The speaker needed a click.
