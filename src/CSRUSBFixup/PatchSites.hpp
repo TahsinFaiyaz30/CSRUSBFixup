@@ -1,0 +1,195 @@
+//
+//  PatchSites.hpp
+//  CSRUSBFixup
+//
+//  Verified patch sites and the page-matching decision logic. Free of kernel
+//  dependencies so that the exact same code is compiled into the kext and into
+//  the user-space test harness (tools/test_patch_sites.cpp), which runs it over
+//  every page of the real /usr/sbin/bluetoothd.
+//
+//  All sites verified on /usr/sbin/bluetoothd from macOS 15.8.4 (24H326),
+//  x86_64 code directory hash (CDHash) 73fd548983cae80c90d23d27c632b03d342a0d53.
+//  x86_64 slice at fat offset 0x4000, so in-page offsets equal slice offsets.
+//  The three pages holding the sites (file pages 0xd1000, 0x13f000, 0x162000)
+//  were checked against Apple's signed page hashes in that code directory.
+//  Note: a plain read() of bluetoothd can return bytes BlueToolFixup patched in
+//  the page cache (board-id, vendor/chipset checks), so a whole-file SHA-256 is
+//  not a stable identity; the CDHash and the signed page hashes are.
+//  See docs/bluetoothd-analysis.md for the disassembly of each site.
+//
+
+#ifndef CSRUSBFIXUP_PATCHSITES_HPP
+#define CSRUSBFIXUP_PATCHSITES_HPP
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+namespace csrusb {
+
+// cs_validate_page always works on 4 KiB pages on x86_64.
+static constexpr size_t kCsPageSize = 4096;
+
+// Site 1: bm3_usb send-packet routine (function 0x1000cd90d), HCI command path.
+// Context VM 0x1000cda44 .. 0x1000cda8d, fat file offset 0xd1a44.
+static const uint8_t kCtxBmRequestType[] = {
+	0x48, 0x8D, 0x75, 0xB8,                         // lea   rsi, [rbp-0x48]      ; IOUSBDevRequest on stack
+	0x48, 0xC7, 0x46, 0x10, 0x00, 0x00, 0x00, 0x00, // mov   qword [rsi+0x10], 0  ; wLenDone
+	0xC6, 0x06, 0x21,                               // mov   byte [rsi], 0x21     ; bmRequestType  <-- edit (+14)
+	0x41, 0x0F, 0xB7, 0x46, 0x18,                   // movzx eax, word [r14+0x18]
+	0x66, 0x89, 0x46, 0x06,                         // mov   [rsi+6], ax          ; wLength
+	0x49, 0x8B, 0x46, 0x10,                         // mov   rax, [r14+0x10]
+	0x48, 0x89, 0x46, 0x08,                         // mov   [rsi+8], rax         ; pData
+	0x41, 0x0F, 0xB6, 0x47, 0x18,                   // movzx eax, byte [r15+0x18]
+	0x66, 0x89, 0x46, 0x04,                         // mov   [rsi+4], ax          ; wIndex (HCI interface)
+	0x66, 0xC7, 0x46, 0x02, 0x00, 0x00,             // mov   word [rsi+2], 0      ; wValue
+	0xC6, 0x46, 0x01, 0x00,                         // mov   byte [rsi+1], 0      ; bRequest
+	0x49, 0x8B, 0x7F, 0x20,                         // mov   rdi, [r15+0x20]      ; IOUSBDeviceInterface**
+	0x48, 0x8B, 0x07,                               // mov   rax, [rdi]
+	0x48, 0x8D, 0x15, 0x0A, 0x3E, 0x00, 0x00,       // lea   rdx, [rip+0x3e0a]    ; completion 0x1000d188f
+	0x4C, 0x89, 0xF1,                               // mov   rcx, r14             ; refCon
+	0xFF, 0x90, 0xD8, 0x00, 0x00, 0x00,             // call  [rax+0xD8]           ; DeviceRequestAsync
+};
+static const uint8_t kEditBmRequestType[] = {0x20}; // host-to-device | class | device (Bluetooth spec)
+
+// Site 2: configuration chain step "WriteSCOFlowControlEnable" (sends command
+// table index 0x5C = opcode 0x0C2F; callback 0x10013b60a).
+// Context VM 0x10013b547 .. 0x10013b56f, fat file offset 0x13f547.
+static const uint8_t kCtxGate0C2FChain[] = {
+	0x48, 0x8B, 0x05, 0x62, 0x43, 0x91, 0x00,       // mov   rax, [rip+0x914362]  ; HCI config
+	0x0F, 0xB6, 0x50, 0x10,                         // movzx edx, byte [rax+0x10] ; enable flag
+	0x48, 0x8D, 0x35, 0xB1, 0x00, 0x00, 0x00,       // lea   rsi, [rip+0xb1]      ; callback 0x10013b60a
+	0xBF, 0x5C, 0x00, 0x00, 0x00,                   // mov   edi, 0x5c            ; OI_HCICMD_WriteSCOFlowControlEnable
+	0x31, 0xC0,                                     // xor   eax, eax
+	0xE8, 0x0F, 0xB5, 0x00, 0x00,                   // call  0x100146a74          ; send HCI command <-- edit (+25)
+	0x85, 0xC0,                                     // test  eax, eax
+	0x74, 0x72,                                     // je    done
+	0x89, 0xC3,                                     // mov   ebx, eax
+	0x3D, 0x74, 0x02, 0x00, 0x00,                   // cmp   eax, 0x274           ; "not supported" -> callback(0x274), continue
+};
+
+// Site 3: stand-alone setter for the same command (logs
+// "OI_HCICMD_WriteSCOFlowControlEnable failed %!" on real errors only).
+// Context VM 0x10015ed6b .. 0x10015ed9e, fat file offset 0x162d6b.
+static const uint8_t kCtxGate0C2FSetter[] = {
+	0x4C, 0x8D, 0x35, 0xFA, 0xB4, 0x90, 0x00,       // lea   r14, [rip+0x90b4fa]
+	0x41, 0xC6, 0x06, 0x01,                         // mov   byte [r14], 1
+	0x0F, 0xB6, 0x15, 0x40, 0x10, 0x8F, 0x00,       // movzx edx, byte [rip+0x8f1040]
+	0x48, 0x8D, 0x35, 0x7F, 0x07, 0x00, 0x00,       // lea   rsi, [rip+0x77f]
+	0xBF, 0x5C, 0x00, 0x00, 0x00,                   // mov   edi, 0x5c            ; OI_HCICMD_WriteSCOFlowControlEnable
+	0x31, 0xC0,                                     // xor   eax, eax
+	0xE8, 0xE4, 0x7C, 0xFE, 0xFF,                   // call  0x100146a74          ; send HCI command <-- edit (+32)
+	0x41, 0xC6, 0x06, 0x00,                         // mov   byte [r14], 0
+	0x85, 0xC0,                                     // test  eax, eax
+	0x74, 0x51,                                     // je    done
+	0x89, 0xC3,                                     // mov   ebx, eax
+	0x3D, 0x74, 0x02, 0x00, 0x00,                   // cmp   eax, 0x274           ; "not supported" -> no error log
+};
+
+// "mov eax, 0x274" - same length as the 5-byte call it replaces. 0x274 is the
+// status bluetoothd's sender (0x100146a74) itself returns when the controller's
+// supported-commands bitmap does not list a command.
+static const uint8_t kEditNotSupported[] = {0xB8, 0x74, 0x02, 0x00, 0x00};
+
+struct PatchSite {
+	const char *id;
+	const char *what;
+	uint64_t fileOffset;        // verified fat-file offset of the context start
+	const uint8_t *context;     // verified original bytes, compared exactly
+	size_t size;
+	size_t editOffset;          // first byte written, relative to the context
+	const uint8_t *edit;        // bytes written
+	size_t editSize;
+	bool gate;                  // HCI command gate (disabled by -csrusbnogate)
+};
+
+static const PatchSite kSites[] = {
+	{"hci-bmrequesttype", "bm3_usb HCI command bmRequestType 0x21 -> 0x20",
+		0xd1a44, kCtxBmRequestType, sizeof(kCtxBmRequestType), 14, kEditBmRequestType, sizeof(kEditBmRequestType), false},
+	{"gate-0c2f-chain", "skip Write Synchronous Flow Control Enable (0x0C2F) in the configuration chain",
+		0x13f547, kCtxGate0C2FChain, sizeof(kCtxGate0C2FChain), 25, kEditNotSupported, sizeof(kEditNotSupported), true},
+	{"gate-0c2f-setter", "skip Write Synchronous Flow Control Enable (0x0C2F) in its stand-alone setter",
+		0x162d6b, kCtxGate0C2FSetter, sizeof(kCtxGate0C2FSetter), 32, kEditNotSupported, sizeof(kEditNotSupported), true},
+};
+
+static constexpr size_t kSiteCount = sizeof(kSites) / sizeof(kSites[0]);
+static constexpr size_t kMaxContext = 80;
+
+static constexpr uint64_t pageBase(uint64_t off) { return off & ~static_cast<uint64_t>(kCsPageSize - 1); }
+static constexpr size_t inPage(uint64_t off) { return static_cast<size_t>(off & (kCsPageSize - 1)); }
+
+// Layout checks: every context fits the replace buffer, lies inside one page,
+// and every edit lies inside its context.
+static_assert(sizeof(kCtxBmRequestType) <= kMaxContext && sizeof(kCtxGate0C2FChain) <= kMaxContext &&
+			  sizeof(kCtxGate0C2FSetter) <= kMaxContext, "context larger than kMaxContext");
+static_assert(inPage(0xd1a44) + sizeof(kCtxBmRequestType) <= kCsPageSize, "site 1 crosses a page");
+static_assert(inPage(0x13f547) + sizeof(kCtxGate0C2FChain) <= kCsPageSize, "site 2 crosses a page");
+static_assert(inPage(0x162d6b) + sizeof(kCtxGate0C2FSetter) <= kCsPageSize, "site 3 crosses a page");
+static_assert(14 + sizeof(kEditBmRequestType) <= sizeof(kCtxBmRequestType), "site 1 edit outside context");
+static_assert(25 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FChain), "site 2 edit outside context");
+static_assert(32 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FSetter), "site 3 edit outside context");
+
+// Compares the verified context outside the edit window.
+static inline bool contextMatches(const PatchSite &s, const uint8_t *p) {
+	for (size_t i = 0; i < s.size; i++) {
+		if (i >= s.editOffset && i < s.editOffset + s.editSize)
+			continue;
+		if (p[i] != s.context[i])
+			return false;
+	}
+	return true;
+}
+
+// True if the context (outside the edit window) occurs anywhere else in the page.
+static inline bool occursElsewhere(const PatchSite &s, const uint8_t *page, size_t where) {
+	for (size_t off = 0; off + s.size <= kCsPageSize; off++) {
+		if (off != where && page[off] == s.context[0] && contextMatches(s, page + off))
+			return true;
+	}
+	return false;
+}
+
+enum class Decision {
+	NotThisPage,     // page offset is not a verified one
+	NoContext,       // verified offset, but the code there is something else
+	Duplicate,       // context occurs a second time in the page: refuse
+	AlreadyApplied,  // edit bytes already present
+	Unexpected,      // context present, edit window holds unexpected bytes: refuse
+	Apply,           // context present with the verified original bytes
+};
+
+// Pure decision for one site and one validated page. The caller checks that
+// the page belongs to /usr/sbin/bluetoothd before acting on Apply.
+static inline Decision decide(const PatchSite &s, uint64_t pageOffset, const uint8_t *page) {
+	if (pageOffset != pageBase(s.fileOffset))
+		return Decision::NotThisPage;
+	const size_t where = inPage(s.fileOffset);
+	const uint8_t *ctx = page + where;
+	if (!contextMatches(s, ctx))
+		return Decision::NoContext;
+	if (occursElsewhere(s, page, where))
+		return Decision::Duplicate;
+	if (memcmp(ctx + s.editOffset, s.edit, s.editSize) == 0)
+		return Decision::AlreadyApplied;
+	if (memcmp(ctx + s.editOffset, s.context + s.editOffset, s.editSize) != 0)
+		return Decision::Unexpected;
+	return Decision::Apply;
+}
+
+// Builds the masked replacement for the context: only the edit window is
+// marked for writing.
+static inline bool buildReplacement(const PatchSite &s, uint8_t (&replace)[kMaxContext], uint8_t (&replaceMask)[kMaxContext]) {
+	if (s.size > kMaxContext || s.editOffset + s.editSize > s.size)
+		return false;
+	memset(replace, 0, sizeof(replace));
+	memset(replaceMask, 0, sizeof(replaceMask));
+	memcpy(replace, s.context, s.size);
+	memcpy(replace + s.editOffset, s.edit, s.editSize);
+	for (size_t i = 0; i < s.editSize; i++)
+		replaceMask[s.editOffset + i] = 0xFF;
+	return true;
+}
+
+} // namespace csrusb
+
+#endif /* CSRUSBFIXUP_PATCHSITES_HPP */

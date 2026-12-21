@@ -1,0 +1,98 @@
+#!/bin/bash
+# replay_bluetoothd_init.sh - CSRUSBFixup diagnostic (no root needed)
+#
+# Sends the HCI commands that macOS 15.8.4 bluetoothd sends to this controller
+# during start-up, in bluetoothd's order (from its disassembly, see
+# docs/bluetoothd-analysis.md), using the spec-correct bmRequestType 0x20 that
+# CSRUSBFixup enables. It stops at the first command the controller does not
+# answer, because this clone then ignores everything until it is replugged.
+#
+# Left out on purpose:
+#   * 0x0C2F Write Synchronous Flow Control Enable - never answered by this
+#     clone (BTstack capture); gated by CSRUSBFixup, so bluetoothd does not send
+#     it with the kext active. (0x0C2E, its Read counterpart, wedged the clone;
+#     re-enumeration and suspend/resume did not recover it. bluetoothd never
+#     sends 0x0C2E.)
+#   * 0x1009 Read BD_ADDR - proven working; avoids printing the address.
+#   * commands that need a live connection handle.
+# Suspects from Linux btusb's fake-CSR quirk list go LAST:
+#   0x0C5B Write Default Erroneous Data Reporting, 0x0C0D Read Stored Link Key.
+#
+# Prerequisites: the dongle was unplugged and plugged back in since the last
+# lock-up; bluetoothd is not using it (bluetoothHostControllerSwitchBehavior
+# is "never", as now); BTstack is not running.
+set -u
+here="$(cd "$(dirname "$0")/.." && pwd)"
+probe="$here/build/csr_hci_probe"
+if [ ! -x "$probe" ]; then
+  clang -Wall -O2 -o "$probe" "$here/tools/csr_hci_probe.c" -framework IOKit -framework CoreFoundation || exit 1
+fi
+mkdir -p "$here/test-results/raw"
+out="$here/test-results/raw/replay-$(date +%Y%m%d-%H%M%S).txt"
+
+steps=(
+  # --- controller init (0x100143be5 .. 0x100145612) ---
+  20:reset
+  20:version
+  20:op1002                       # Read Local Supported Commands      (proven)
+  20:op1003                       # Read Local Supported Features      (proven)
+  20:op1004-01                    # Read Local Extended Features p1
+  20:op2003                       # LE Read Local Supported Features
+  20:op0c01-ffffffffffffbf3d      # Set Event Mask                     (proven opcode)
+  20:op2001-1f00000000000000      # LE Set Event Mask                  (proven)
+  20:op0c56-01                    # Write Simple Pairing Mode          (proven)
+  20:op0c6d-0100                  # Write LE Host Supported            (proven)
+  20:op201c                       # LE Read Supported States
+  20:op200f                       # LE Read Filter Accept List Size    (proven)
+  20:op1005                       # Read Buffer Size                   (proven)
+  20:op0c33-a7023008001000        # Host Buffer Size (679/48/8/16)
+  20:op0c31-00                    # Set Controller To Host Flow Control (off)
+  # --- configuration chain (0x10013xxxx / 0x10015exxx) ---
+  20:op0c24-0c0104                # Write Class of Device              (proven)
+  20:op0c0a-00                    # Write PIN Type
+  20:op0c16-401f                  # Write Connection Accept Timeout
+  20:op0c18-0020                  # Write Page Timeout                 (proven)
+  20:op0c1a-00                    # Write Scan Enable                  (proven)
+  20:op0c1c-00081200              # Write Page Scan Activity
+  20:op0c1e-00101200              # Write Inquiry Scan Activity
+  20:op0c26-6000                  # Write Voice Setting
+  20:op0c2a-00                    # Write Num Broadcast Retransmissions
+  20:op0c2c-00                    # Write Hold Mode Activity
+  #   (0x0C2F Write Synchronous Flow Control Enable: gated by CSRUSBFixup)
+  20:op0c43-01                    # Write Inquiry Scan Type
+  20:op0c45-02                    # Write Inquiry Mode                 (proven)
+  20:op0c47-01                    # Write Page Scan Type
+  20:op0c49-01                    # Write AFH Channel Assessment Mode
+  20:op080f-0f00                  # Write Default Link Policy Settings (proven)
+  20:op0c3f-ffffffffffffffffff7f  # Set AFH Host Channel Classification
+  20:op0c59-00                    # Write Inquiry Response Tx Power Level
+  20:op0c3a-01338b9e              # Write Current IAC LAP (GIAC)
+  20:op0c19                       # Read Scan Enable
+  # --- LE operation ---
+  20:op2007                       # LE Read Advertising Channel Tx Power
+  20:op2005-5544332211c0          # LE Set Random Address (static, test value)
+  20:op2009-0000000000000000000000000000000000000000000000000000000000000000  # LE Set Scan Response Data
+  20:op200b-01100010000000        # LE Set Scan Parameters             (proven)
+  20:op200c-0100                  # LE Set Scan Enable (on)
+  20:op200c-0000                  # LE Set Scan Enable (off)
+  20:op2010                       # LE Clear Filter Accept List
+  20:op200e                       # LE Create Connection Cancel (expect "Command Disallowed")
+  # --- suspects (Linux btusb fake-CSR quirks), last ---
+  20:op0c5b-00                    # Write Default Erroneous Data Reporting
+  20:version
+  20:op0c0d-00000000000001        # Read Stored Link Key (all) - contents redacted
+  20:version
+  20:reset
+)
+
+seq=""
+for s in "${steps[@]}"; do seq="${seq:+$seq,}$s"; done
+echo "Replaying ${#steps[@]} steps; log: $out"
+"$probe" --stop-on-silence --seq "$seq" 2>&1 | tee "$out"
+echo
+if grep -q "^STOPPED" "$out"; then
+  echo "RESULT: the controller stopped answering (see STOPPED above)."
+  echo "        Unplug the dongle, plug it back in, then tell Claude which step stopped."
+else
+  echo "RESULT: every step was answered (or got an event)."
+fi

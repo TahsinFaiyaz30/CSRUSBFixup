@@ -1,0 +1,25 @@
+# Local builds, dependency checkouts and private machine evidence
+/build/
+/third_party/
+/release/
+/backups/
+/test-results/raw/
+*.pklg
+*.pcap*
+*.btsnoop
+*.logarchive/
+*.sysdiagnose
+*.ndjson
+*.jsonl
+*.zip
+*.tar.gz
+*.bundle
+*.kext/
+*.dSYM/
+/EFI/
+config.plist
+.env
+.env.*
+.DS_Store
+__pycache__/
+*.py[cod]
