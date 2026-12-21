@@ -53,3 +53,5 @@ Separate outgoing connection failures from USB removal. A successful callback al
 Two transfers to a Galaxy S26 Ultra completed. The first sent 506 KB at about 60 KB/s. Moving ports required retries before both accessories worked again.
 
 The saved configuration could be restored separately. A working session on XHC1 still leaves repeated reattachment untested.
+
+Follow the cancel and reissue sequence through restart reason 654. Treat wake handling as a separate path.

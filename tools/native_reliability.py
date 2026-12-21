@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import sys
@@ -21,6 +22,11 @@ TERMS = {
     "Stack initialization complete": "stack_initialized",
     "Bluetooth error - restarting": "restart_request",
     "USBDeviceReEnumerate() returned": "reenumeration_request",
+    "[handleSystemFullWake]": "full_wake_message",
+    "USB will re-enumerate -- Terminating USB ports": "transport_release_attempt",
+    "USB re-enumerated -- Acquiring USB ports": "transport_acquire_attempt",
+    "USB re-enumerated -- Acquired USB ports successfully": "transport_acquire_reported",
+    "USB re-enumerated -- Failed acquiring USB ports": "transport_acquire_failed",
     "InterruptPipeReadCB failed": "interrupt_error",
     "BulkPipeReadCB failed": "bulk_error",
     "ConnectDevice start:": "connection_request",
@@ -168,6 +174,26 @@ def power_events(lines, start, end):
     return events
 
 
+def power_context(domains):
+    """Record only the four properties consulted by the wake path on this build."""
+    if (not isinstance(domains, list) or len(domains) != 1 or not isinstance(domains[0], dict)
+            or domains[0].get("IORegistryEntryName") != "IOPMrootDomain"):
+        return None
+    domain = domains[0]
+    keys = ("IOPMSystemSleepType", "AutoPowerOff Enabled", "Standby Enabled", "Hibernate Mode")
+    return {key: domain[key] if isinstance(domain.get(key), int) else None for key in keys}
+
+
+def read_power_context():
+    # An unavailable optional snapshot must not discard a valid log window.
+    try:
+        data = subprocess.run(["/usr/sbin/ioreg", "-ar", "-n", "IOPMrootDomain", "-d", "1"],
+                              check=True, capture_output=True, timeout=10).stdout
+        return power_context(plistlib.loads(data))
+    except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):
+        return None
+
+
 def read_command(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True,
                           errors="replace", timeout=180).stdout
@@ -193,6 +219,7 @@ def collect(minutes):
     if not uuid:
         raise ValueError("No current boot identifier")
     report_data = dict(snapshot=report.name, current=info, start=start, end=end,
+                       power_at_collection=read_power_context(),
                        observed_boot_epochs=summarize(RAW.glob("post-boot-*.txt")))
     log = read_command("/usr/bin/log", "show", "--no-pager", "--style", "ndjson",
                        "--start", f"@{start}", "--end", f"@{end}", "--info",

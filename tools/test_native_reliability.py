@@ -120,6 +120,27 @@ class ReliabilityTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report.log_events(map(json.dumps, lines), "a")
 
+    def test_wake_logs_are_not_physical_events(self):
+        events = [
+            ("[handleSystemFullWake] trying to acquire USB Transport", "full_wake_message"),
+            ("USB will re-enumerate -- Terminating USB ports...", "transport_release_attempt"),
+            ("USB re-enumerated -- Acquiring USB ports...", "transport_acquire_attempt"),
+            ("USB re-enumerated -- Acquired USB ports successfully", "transport_acquire_reported"),
+            ("USB re-enumerated -- Failed acquiring USB ports", "transport_acquire_failed"),
+        ]
+        parsed = [report.classify(entry(line)) for line, _ in events]
+        self.assertEqual([event["kind"] for event in parsed], [kind for _, kind in events])
+        self.assertEqual(report.usb_by_port(parsed), {})
+
+    def test_power_context_is_optional_and_restricted(self):
+        root = {"IORegistryEntryName": "IOPMrootDomain", "Hibernate Mode": 0,
+                "Standby Enabled": False, "AutoPowerOff Enabled": "invalid", "other": "secret"}
+        self.assertEqual(report.power_context([root]),
+                         {"IOPMSystemSleepType": None, "AutoPowerOff Enabled": None,
+                          "Standby Enabled": False, "Hibernate Mode": 0})
+        for invalid in (None, [], [root, root], [{}], ["secret"]):
+            self.assertIsNone(report.power_context(invalid))
+
     def test_power_window(self):
         lines = ["2026-12-21 04:29:00 -0800 Wake from sleep",
                  "2026-12-21 04:30:55 -0800 Assertions prevent Sleep",
