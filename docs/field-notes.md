@@ -57,3 +57,5 @@ The saved configuration could be restored separately. A working session on XHC1 
 Follow the cancel and reissue sequence through restart reason 654. Treat wake handling as a separate path.
 
 The Galaxy saw nearby devices during the 45-second window but missed the test service. The client callback was insufficient evidence.
+
+The source and test notes were recoverable without the original installation. No second radio trial took place at this point.
