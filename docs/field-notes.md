@@ -97,3 +97,5 @@ With full-duty scanning the speaker timed out. A 48-unit window in a 480-unit in
 Check playback while the mouse is off, then verify HID input and scanning when it returns. Count genuine cancellations separately.
 
 Music stayed clear during the mouse-off trial. The mouse reconnected automatically after a short failed link, with no timer cancel or reason 654.
+
+Reconstruct only recognized edits in a private copy, then check the signed slots and complete file identities. Keep the runtime checks intact.

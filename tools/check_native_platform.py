@@ -7,12 +7,11 @@ reads its own override, which address type a Mac broadcaster requests,
 and how the running daemon re-reads its HCI trace preference. Nothing is
 written, no process is contacted and no preference is read or changed.
 """
-import hashlib
+import runpy
 import struct
 from pathlib import Path
 
 BASE = 0x100000000
-EXPECTED = "f1db0b715b7a6c1093d5e972e868e2b8406b860dc223d4ee07b42073c9c10b45"
 PLATFORM = 0xa625f0      # singleton returned by 0x100338090
 CAPABILITY = 0xa625a0    # singleton returned by 0x100337e48
 PREFERENCES = 0xa625e0   # singleton returned by 0x100338010
@@ -75,9 +74,7 @@ def supports_multiple(identifier):
     return not (excluded and outside)
 
 
-fat = Path("/usr/sbin/bluetoothd").read_bytes()
-check(hashlib.sha256(fat).hexdigest() == EXPECTED, "24H326 whole file")
-image = fat[0x4000:0x4000 + 0xa89ba0]
+image = runpy.run_path(str(Path(__file__).with_name("native_identity.py")))["read_x86"]()
 
 # Three singletons used below.
 target(0x33809a, "48 8b 05", PLATFORM)

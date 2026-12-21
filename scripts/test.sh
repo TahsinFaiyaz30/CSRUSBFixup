@@ -24,6 +24,13 @@ others=$(find /usr/sbin /usr/libexec /usr/bin -maxdepth 1 -type f -perm -u+x 2>/
 build/test_patch_sites /usr/sbin/bluetoothd $others | tee test-results/raw/test_patch_sites.txt | grep -v '^  ok:'
 grep -q '^PASSED' test-results/raw/test_patch_sites.txt
 
+echo "== 24H326 cached views, negative controls and static checks"
+/usr/bin/python3 -IB tools/test_native_identity.py
+for checker in tools/check_native_{usb,advertise,platform}.py; do
+  echo "$checker"
+  /usr/bin/python3 -IB "$checker" | awk '/^PASS / {n++} END {print n, "checks passed"}'
+done
+
 # Check the actual bundle on the pinned build.
 if [ -d build/Release/CSRUSBFixup.kext ]; then
   echo

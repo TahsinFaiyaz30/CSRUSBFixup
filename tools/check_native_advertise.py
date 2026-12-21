@@ -4,12 +4,11 @@
 Reads only the known 24H326 system binary. Offsets below are relative to
 the x86_64 slice. No live process, USB access, or modification is involved.
 """
-import hashlib
+import runpy
 import struct
 from pathlib import Path
 
 BASE = 0x100000000
-EXPECTED = "f1db0b715b7a6c1093d5e972e868e2b8406b860dc223d4ee07b42073c9c10b45"
 
 
 def check(ok, label):
@@ -38,9 +37,7 @@ def table(base, slot, expected):
     check(base + delta == expected, f"table {BASE + base:#x}[{slot}] -> {BASE + expected:#x}")
 
 
-fat = Path("/usr/sbin/bluetoothd").read_bytes()
-check(hashlib.sha256(fat).hexdigest() == EXPECTED, "24H326 whole file")
-image = fat[0x4000:0x4000 + 0xa89ba0]
+image = runpy.run_path(str(Path(__file__).with_name("native_identity.py")))["read_x86"]()
 
 # External dongle identity and chipset accessor.
 expect(0x1a27a1, "31 ff")

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Read-only checks for 24H326 USB lifecycle, LE retries and wake (analysis §§16–19)."""
-import hashlib
+import runpy
 from pathlib import Path
 import struct
 
-EXPECTED = "f1db0b715b7a6c1093d5e972e868e2b8406b860dc223d4ee07b42073c9c10b45"
 ACTIVE = 0xa4b538
 BASE = 0x100000000
 
@@ -27,9 +26,7 @@ def target(offset, pattern, expected, trailing=0):
           f"{BASE + offset:#x} -> {BASE + expected:#x}")
 
 
-fat = Path("/usr/sbin/bluetoothd").read_bytes()
-check(hashlib.sha256(fat).hexdigest() == EXPECTED, "24H326 whole file")
-image = fat[0x4000:0x4000 + 0xa89ba0]
+image = runpy.run_path(str(Path(__file__).with_name("native_identity.py")))["read_x86"]()
 
 # Destruction closes the device and, when it is active, clears the global.
 target(0xd2830, "e8", 0xd2862)
