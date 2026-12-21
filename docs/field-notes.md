@@ -113,3 +113,5 @@ The executable and property list matched the package. The downgrade rehearsal pr
 Scanning recovered, but inbound ACL traffic was missing. An unexpected system restart followed. The next boot timed out during Reset and version detection. The cause remains unknown.
 
 Following manual recovery, the mouse and speaker worked together. A 12-second scan delivered every recorded report to the client.
+
+Count complete records in separate time windows. A recovered 0.3.3 session had 508 incoming packets while two earlier warm-start windows had none.

@@ -9,6 +9,8 @@ umask 077
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 mkdir -p build test-results/raw
+echo "== offline ACL capture fixtures"
+/usr/bin/python3 -IB tools/test_analyze_acl.py
 clang++ -std=c++14 -Wall -Wextra -O1 -I src/CSRUSBFixup -o build/test_patch_sites tools/test_patch_sites.cpp tools/page2_fixture.S tools/scan_idle_fixture.S
 
 want_cdhash="73fd548983cae80c90d23d27c632b03d342a0d53"
