@@ -5,10 +5,11 @@
 #      page of /usr/sbin/bluetoothd plus other system binaries
 #   2. checks the bluetoothd code signature identity the sites were verified on
 set -euo pipefail
+umask 077
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 mkdir -p build test-results/raw
-clang++ -std=c++14 -Wall -Wextra -O1 -I src/CSRUSBFixup -o build/test_patch_sites tools/test_patch_sites.cpp
+clang++ -std=c++14 -Wall -Wextra -O1 -I src/CSRUSBFixup -o build/test_patch_sites tools/test_patch_sites.cpp tools/page2_fixture.S
 
 want_cdhash="73fd548983cae80c90d23d27c632b03d342a0d53"
 have_cdhash="$(codesign -dvvv --arch x86_64 /usr/sbin/bluetoothd 2>&1 | sed -n 's/^CDHash=//p')"

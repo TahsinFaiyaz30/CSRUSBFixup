@@ -74,6 +74,9 @@
 //                          unsupported (ignoring)", which advances the init
 //                          chain as for a controller that rejects 0x0C31.
 //                          (A 0x274 gate would abort the chain here.)
+//    * gate-0c63-capability: the native init step attempts Page 2 on
+//      HCI 0x0C even when unsupported. Missing bit 22:2 now takes an
+//      existing advance path. Advertised commands still reach the sender.
 //  Nothing on disk is modified; removing the boot argument or the kext reverts
 //  the plugin changes on the next boot.
 //
@@ -90,8 +93,8 @@
 //    /usr/sbin/bluetoothd. Require the exact kernel version, a successful
 //    executable validation, and the signed page digest after accounting for
 //    known in-memory edits. A missing context or validation is ignored.
-//  * Only the bytes listed as "edit" are written (1 to 12 bytes per site).
-//  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31, 0x0C2A) and keeps
+//  * Only the bytes listed as "edit" are written (1 to 25 bytes per site).
+//  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31, 0x0C2A, 0x0C63) and keeps
 //    the transport fixes (bmRequestType, event read size).
 //
 

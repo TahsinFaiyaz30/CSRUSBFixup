@@ -10,8 +10,8 @@
 //  All sites verified on /usr/sbin/bluetoothd from macOS 15.8.4 (24H326),
 //  x86_64 code directory hash (CDHash) 73fd548983cae80c90d23d27c632b03d342a0d53.
 //  x86_64 slice at fat offset 0x4000, so in-page offsets equal slice offsets.
-//  The five pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
-//  0x149000, 0x162000) were checked against Apple's signed page hashes in that
+//  The six pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
+//  0x148000, 0x149000, 0x162000) were checked against Apple's signed page hashes in that
 //  code directory.
 //  Note: a plain read() of bluetoothd can return bytes BlueToolFixup patched in
 //  the page cache (board-id, vendor/chipset checks), so a whole-file SHA-256 is
@@ -191,6 +191,39 @@ static const uint8_t kCtxGate0C2ARestore[] = {
 	0x3D, 0x74, 0x02, 0x00, 0x00, 0x74, 0x41,
 };
 
+// Site 8: HCI Set Event Mask Page 2, descriptor 0x7E, opcode 0x0C63.
+// Native boot 1 stopped on the local sender refusal (0x274). Keep the
+// version check and the real sender, completion and error paths intact.
+// At 0x100144bb9 EAX is zero-extended from descriptor 0x85's support
+// word. That command controls optional Page 2 setup, not support for
+// Page 2 itself. Check byte 22 bit 2 first. With this stack frame the
+// adjacent advance tail at 0x100144b77 restores RBX/R14/RBP and jumps
+// to 0x10021bc6c with the same chain. The earlier-version bypass at
+// 0x100144c62 has no pops and cannot be entered from here.
+// Context VM 0x100144b93..0x100144be1, fat file offset 0x148b93.
+static const uint8_t kCtxEventMaskPage2[] = {
+	0x48, 0x8D, 0x05, 0x3E, 0x56, 0x92, 0x00, 0x80, 0x78, 0x08, 0x0C, 0x0F,
+	0x82, 0xBE, 0x00, 0x00, 0x00, 0x55, 0x48, 0x89, 0xE5, 0x41, 0x56, 0x53,
+	0xBF, 0x85, 0x00, 0x00, 0x00, 0xE8, 0x58, 0x09, 0x05, 0x00, 0x0F, 0xB7,
+	0x40, 0x04,
+	// 25-byte capability check at +38
+	0x3D, 0xFF, 0x3F, 0x00, 0x00, 0x77, 0x30, 0x89, 0xC1, 0xC1, 0xE9, 0x08,
+	0x48, 0x8D, 0x15, 0xC4, 0x56, 0x92, 0x00, 0x0F, 0xB6, 0x0C, 0x11, 0x85,
+	0xC1,
+	0x74, 0x1C, 0x80, 0x0D, 0xF6, 0xAD, 0x90, 0x00, 0x02, 0x48, 0x8D, 0x05,
+	0x7E, 0xE7, 0x8F, 0x00,
+};
+static const uint8_t kEditEventMaskPage2[] = {
+	0x48, 0x8D, 0x15, 0xD0, 0x56, 0x92, 0x00, // lea  0x100a6a290(%rip-relative), rdx
+	0xF6, 0x42, 0x16, 0x04,                   // test byte [rdx+22], 4
+	0x74, 0xB1,                               // jz   0x100144b77 (advance)
+	0x66, 0x3D, 0x00, 0x40,                   // cmp  ax, 0x4000 (EAX is zero-extended)
+	0x73, 0x24,                               // jae  0x100144bf0 (original >0x3fff)
+	0x0F, 0xB6, 0xCC,                         // movzx ecx, ah (octet)
+	0x84, 0x04, 0x0A,                         // test byte [rdx+rcx], al (original mask)
+}; // Existing jz at 0x100144bd2 selects the unmodified send path.
+static_assert(sizeof(kEditEventMaskPage2) == 25, "Page 2 guard length");
+
 struct PatchSite {
 	const char *id;
 	const char *what;
@@ -218,6 +251,8 @@ static constexpr PatchSite kSites[] = {
 		0x13f140, kCtxGate0C2AChain, sizeof(kCtxGate0C2AChain), 36, kEditNotSupported, sizeof(kEditNotSupported), true},
 	{"gate-0c2a-restore", "skip Write Num Broadcast Retransmissions (0x0C2A) during restore",
 		0x162c43, kCtxGate0C2ARestore, sizeof(kCtxGate0C2ARestore), 32, kEditNotSupported, sizeof(kEditNotSupported), true},
+	{"gate-0c63-capability", "require advertised Set Event Mask Page 2 (0x0C63) before setup",
+		0x148b93, kCtxEventMaskPage2, sizeof(kCtxEventMaskPage2), 38, kEditEventMaskPage2, sizeof(kEditEventMaskPage2), true},
 };
 
 static constexpr size_t kSiteCount = sizeof(kSites) / sizeof(kSites[0]);

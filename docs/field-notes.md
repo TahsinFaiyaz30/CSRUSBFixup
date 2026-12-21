@@ -29,3 +29,7 @@ Keep the unmodified configuration available for comparison and rollback. Collect
 The executable and property list on USB matched the packaged files before boot.
 
 The seven edits loaded. Setup stopped locally at 0x0C63 because this controller lacks Page 2 support.
+
+## 0.3.1
+
+Keep the original send path for supported controllers. This brings 0.3.1 to eight edits.

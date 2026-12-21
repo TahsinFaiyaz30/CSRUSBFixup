@@ -57,15 +57,25 @@ def signed_pages(binary):
     data = DAEMON.read_bytes()
     base, image, hashes = directory(data)
     pages = set()
+    data = bytearray(data)
     sites = run(ROOT/'build/test_patch_sites', '--catalog').splitlines()
-    require(len(sites) == 7, 'unexpected site count')
+    require(len(sites) == 8, 'unexpected site count')
+    contexts = []
     for line in sites:
-        name, off, length = line.split()
-        off, length = int(off), int(length)
-        ctx = data[off:off + length]
-        require(image.count(ctx) == 1 and binary.count(ctx) == 1, name + ' context missing or ambiguous')
-        require(name.encode() + b'\0' in binary, name + ' absent from kext')
+        name, off, length, edit, orig, changed = line.split()
+        off, length, edit = int(off), int(length), int(edit)
+        orig, changed = bytes.fromhex(orig), bytes.fromhex(changed)
+        require(0 < length <= 80 and 0 <= edit < length and 0 < len(orig) <= length-edit
+                and base <= off <= base + len(image) - length and off % PAGE + length <= PAGE,
+                name + ' invalid context range')
+        pos = off + edit
+        require(len(orig) == len(changed) and data[pos:pos+len(orig)] in (orig, changed),
+                name + ' unexpected edit bytes')
+        data[pos:pos+len(orig)] = orig  # private copy only, then verify the signed page below
+        contexts.append((name, off, length))
+        require(name.encode() + b'\0' in binary and changed in binary, name + ' missing from kext')
         pages.add(off - off % PAGE)
+    require(len(pages) == 6 and len({c[0] for c in contexts}) == len(sites), 'wrong page or site set')
     for off in sorted(pages):
         page = bytearray(data[off:off + PAGE])
         if off == 0xd1000 and page[0x7f4:0x7fb] == bytes.fromhex('81fa5c0a0000eb'):
@@ -75,6 +85,11 @@ def signed_pages(binary):
         require(hashlib.sha256(page).digest() == digest and digest in binary,
                 f'signed page or kext digest mismatch at {off:#x}')
         print(f'  {off:#x} {digest.hex()}')
+    # Check uniqueness only after normalizing all sites, including shared pages.
+    for name, off, length in contexts:
+        ctx = data[off:off + length]
+        require(data.count(ctx, base, base + len(image)) == 1 and binary.count(ctx) == 1,
+                name + ' context missing or ambiguous')
     print(f'CodeDirectory {CD}, {len(pages)} signed pages, {len(sites)} unique contexts')
 
 

@@ -48,7 +48,7 @@ for group in json.load(sys.stdin).get("SPBluetoothDataType", []):
   # Retain the start of initialization as well as the most recent failures.
   boot_logs 'process == "bluetoothd"' |
     LC_ALL=C awk '{
-      if (tolower($0) ~ /warning log|dongle|bm3_usb|timed ?out|write_sco|hci expected|initcmd|hostflowcontrol|interruptpipereadcb|command chain|failed initialization|configuring bluetooth device|third_party|scoflow|ignoring error|restart|hci event timeout|bluetooth error|random.?addr|rotat.*addr|addr.*rotat|bulk.*(read|stall|timeout)|acl.*(stall|timeout|read error)|0x0c2a|0x0c2c|0x0c2f|0x0c31|0x2005/) {
+      if (tolower($0) ~ /warning log|seteventmask|supported mask|extended features|local supported features|oi_hcicmd|0x0c63|hci initialization|dongle|bm3_usb|timed ?out|write_sco|hci expected|initcmd|hostflowcontrol|interruptpipereadcb|command chain|failed initialization|configuring bluetooth device|third_party|scoflow|ignoring error|restart|hci event timeout|bluetooth error|random.?addr|rotat.*addr|addr.*rotat|bulk.*(read|stall|timeout)|acl.*(stall|timeout|read error)|0x0c2a|0x0c2c|0x0c2f|0x0c31|0x2005/) {
         if (++n <= 150) print; else recent[n%200]=$0
       }
     } END {
