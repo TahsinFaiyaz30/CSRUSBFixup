@@ -91,3 +91,5 @@ All ten edits applied. The controller completed 17 outgoing packets, but no inco
 Another connection request reached a different cancel path and triggered reason 654. Pairing the mouse again restored input.
 
 Unexpected removals also occurred on earlier builds during inquiry. The timing alone does not identify the cause.
+
+With full-duty scanning the speaker timed out. A 48-unit window in a 480-unit interval leaves airtime for Classic traffic.
