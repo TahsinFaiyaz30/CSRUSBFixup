@@ -17,8 +17,8 @@
 # 4. Always restores the switch to its recorded value and restarts
 #    bluetoothd, even when a step fails, then waits for it to own the
 #    dongle again and prints both NVRAM values.
-# Never clears the failed flag. If it reads %01 afterwards, stop and
-# report: a reboot with the pendrive EFI deletes it (install.md).
+# Never clear the failed flag. Stop and report %01. The protected
+# pendrive preserves that value across boots (results §§53–54).
 set -u
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
 owner=${SUDO_USER:?run through sudo from the owner account}

@@ -115,3 +115,5 @@ Scanning recovered, but inbound ACL traffic was missing. An unexpected system re
 Following manual recovery, the mouse and speaker worked together. A 12-second scan delivered every recorded report to the client.
 
 Count complete records in separate time windows. A recovered 0.3.3 session had 508 incoming packets while two earlier warm-start windows had none.
+
+The clone refused scan-response data 2,325 times before enabling advertising for about 23 seconds. The Galaxy missed the service again. The temporary setting was restored.
