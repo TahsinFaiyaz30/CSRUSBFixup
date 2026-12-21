@@ -14,10 +14,21 @@ want_cdhash="73fd548983cae80c90d23d27c632b03d342a0d53"
 have_cdhash="$(codesign -dvvv --arch x86_64 /usr/sbin/bluetoothd 2>&1 | sed -n 's/^CDHash=//p')"
 echo "bluetoothd x86_64 CDHash: $have_cdhash"
 if [ "$have_cdhash" != "$want_cdhash" ]; then
-  echo "NOTE: this is not the verified build ($want_cdhash); the kext will leave bluetoothd untouched."
+  echo "Unverified bluetoothd build. Expected $want_cdhash." >&2
+  exit 1
 fi
 
 others=$(find /usr/sbin /usr/libexec /usr/bin -maxdepth 1 -type f -perm -u+x 2>/dev/null | grep -v '^/usr/sbin/bluetoothd$' | head -400 || true)
 # shellcheck disable=SC2086
-build/test_patch_sites /usr/sbin/bluetoothd $others | tee test-results/raw/test_patch_sites.txt | grep -v '^  ok:' || true
+build/test_patch_sites /usr/sbin/bluetoothd $others | tee test-results/raw/test_patch_sites.txt | grep -v '^  ok:'
 grep -q '^PASSED' test-results/raw/test_patch_sites.txt
+
+# Check the actual bundle on the pinned build.
+if [ -d build/Release/CSRUSBFixup.kext ]; then
+  echo
+  echo "== offline bundle checks"
+  /usr/bin/python3 -I tools/verify_bundle.py | tee test-results/raw/test_bundle.txt
+else
+  echo "Build the Release bundle with scripts/build.sh Release first." >&2
+  exit 1
+fi

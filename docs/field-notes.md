@@ -17,3 +17,7 @@ The first 22 steps completed with 0x0C31 gated. Write Num Broadcast Retransmissi
 Both callers already know how to handle the unsupported status.
 
 The controller answered 42 commands, including the 0x0C2C error that macOS tolerates. Both LE and Classic discovery worked in the replay.
+
+## 0.3.0
+
+Pin the kernel and the complete code pages for Sequoia build 24H326. Reject unknown changes.

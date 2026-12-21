@@ -17,7 +17,7 @@
 //            -o build/test_patch_sites tools/test_patch_sites.cpp
 // Usage: build/test_patch_sites [--write-patched OUT] /usr/sbin/bluetoothd [other files...]
 //
-#include "PatchSites.hpp"
+#include "PageIdentity.hpp"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +73,11 @@ static void pageAt(const std::vector<uint8_t> &file, uint64_t off, uint8_t (&pag
 }
 
 int main(int argc, char **argv) {
+	if (argc == 2 && !strcmp(argv[1], "--catalog")) {
+		for (const auto &site : kSites)
+			printf("%s %llu %zu\n", site.id, (unsigned long long)site.fileOffset, site.size);
+		return 0;
+	}
 	const char *writePatched = nullptr;
 	std::vector<const char *> files;
 	for (int i = 1; i < argc; i++) {
@@ -85,6 +90,34 @@ int main(int argc, char **argv) {
 	std::vector<uint8_t> bin;
 	if (!readFile(files[0], bin)) { printf("cannot read %s\n", files[0]); return 2; }
 	printf("== %s (%zu bytes, %zu pages)\n", files[0], bin.size(), (bin.size() + kCsPageSize - 1) / kCsPageSize);
+
+	const int valid = 15, clear = 0, partial = 1;
+	CHECK(validationPassed(&valid, &clear, &clear), "validated code eligible");
+	CHECK(!validationPassed(&clear, &clear, &clear) && !validationPassed(&partial, &clear, &clear),
+		  "unvalidated and partially validated pages rejected");
+	CHECK(!validationPassed(&valid, &valid, &clear) && !validationPassed(&valid, &clear, &valid),
+		  "tainted and non-executable pages rejected");
+	CHECK(!validationPassed(nullptr, &clear, &clear) && !validationPassed(&valid, nullptr, &clear) &&
+		  !validationPassed(&valid, &clear, nullptr), "missing validation outputs rejected");
+	CHECK(kernelMatches(kKernelVersion) && !kernelMatches("Darwin Kernel Version 24.6.0") &&
+		  !kernelMatches(nullptr), "exact kernel version required");
+	for (const auto &p : kSignedPages) {
+		if (p.offset + kCsPageSize > bin.size()) { printf("truncated target\n"); return 2; }
+		uint8_t page[kCsPageSize];
+		pageAt(bin, p.offset, page);
+		CHECK(pageMatches(p.offset, page), "full signed page matches at 0x%llx", (unsigned long long)p.offset);
+		page[0] ^= 1;
+		CHECK(!pageMatches(p.offset, page), "change outside context rejected");
+		if (p.offset == 0xd1000) {
+			page[0] ^= 1;
+			page[0x7FA] = 0x74;
+			CHECK(pageMatches(p.offset, page), "unmodified VendorCheck accepted");
+			page[0x7FA] = 0xEB;
+			CHECK(pageMatches(p.offset, page), "known BlueToolFixup VendorCheck accepted");
+			page[0x7FA] = 0x90;
+			CHECK(!pageMatches(p.offset, page), "other VendorCheck byte rejected");
+		}
+	}
 
 	std::vector<uint8_t> patched = bin;
 	for (size_t si = 0; si < kSiteCount; si++) {
@@ -111,7 +144,7 @@ int main(int argc, char **argv) {
 		pageAt(patched, pageBase(s.fileOffset), page);
 		uint8_t replace[kMaxContext], replaceMask[kMaxContext];
 		uint8_t *ctx = page + inPage(s.fileOffset);
-		bool ok = buildReplacement(s, replace, replaceMask) && maskedWrite(ctx, s, replace, replaceMask) &&
+		bool ok = pageMatches(pageBase(s.fileOffset), page) && buildReplacement(s, replace, replaceMask) && maskedWrite(ctx, s, replace, replaceMask) &&
 				  memcmp(ctx + s.editOffset, s.edit, s.editSize) == 0;
 		CHECK(ok, "edit written");
 		size_t changed = 0;
@@ -136,7 +169,7 @@ int main(int argc, char **argv) {
 
 		pageAt(bin, pageBase(s.fileOffset), neg);
 		neg[where + s.editOffset] ^= 0x40;
-		CHECK(decide(s, pageBase(s.fileOffset), neg) == Decision::Unexpected, "unexpected edit-window bytes -> Unexpected (refuse)");
+		CHECK(!pageMatches(pageBase(s.fileOffset), neg) && decide(s, pageBase(s.fileOffset), neg) == Decision::Unexpected, "unexpected edit-window bytes -> Unexpected (refuse)");
 
 		pageAt(bin, pageBase(s.fileOffset), neg);
 		size_t dupAt = where >= s.size + 8 ? 0 : where + s.size + 8;
@@ -150,7 +183,7 @@ int main(int argc, char **argv) {
 	for (const auto &site : kSites) {
 		uint8_t page[kCsPageSize];
 		pageAt(patched, pageBase(site.fileOffset), page);
-		CHECK(decide(site, pageBase(site.fileOffset), page) == Decision::AlreadyApplied,
+		CHECK(pageMatches(pageBase(site.fileOffset), page) && decide(site, pageBase(site.fileOffset), page) == Decision::AlreadyApplied,
 			  "%s still matches after every edit", site.id);
 	}
 

@@ -87,13 +87,16 @@
 //    and in-page offset inside /usr/sbin/bluetoothd from macOS 15.8.4 (24H326).
 //    The complete verified instruction context must be present there, must not
 //    occur a second time in the page, and the page must belong to
-//    /usr/sbin/bluetoothd.  Anything else (another build, another binary, an
-//    unexpected byte) leaves the page untouched and is logged.
+//    /usr/sbin/bluetoothd. Require the exact kernel version, a successful
+//    executable validation, and the signed page digest after accounting for
+//    known in-memory edits. A missing context or validation is ignored.
 //  * Only the bytes listed as "edit" are written (1 to 12 bytes per site).
 //  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31, 0x0C2A) and keeps
 //    the transport fixes (bmRequestType, event read size).
 //
 
+// Include the SDK declarations before Lilu redeclares version_major/minor.
+#include <libkern/version.h>
 #include <Headers/plugin_start.hpp>
 #include <Headers/kern_api.hpp>
 #include <Headers/kern_patcher.hpp>
@@ -105,7 +108,7 @@
 #include <libkern/OSAtomic.h>
 #include <sys/vnode.h>
 
-#include "PatchSites.hpp"
+#include "PageIdentity.hpp"
 
 #define MODULE_SHORT "csrusb"
 
@@ -140,6 +143,7 @@ struct SiteState {
 };
 
 static SiteState gState[kSiteCount] {};
+static bool gKernelMatches {false};
 static bool gEnabled {false};
 static bool gGatesEnabled {false};
 static bool gRouted {false};
@@ -151,6 +155,7 @@ static void publishStatus(thread_call_param_t, thread_call_param_t) {
 	auto self = gSelf;
 	if (!self)
 		return;
+	self->setProperty("csrusb-kernel-match", gKernelMatches);
 	self->setProperty("csrusb-enabled", gEnabled);
 	self->setProperty("csrusb-gates-enabled", gGatesEnabled);
 	self->setProperty("csrusb-routed", gRouted);
@@ -212,6 +217,14 @@ static __attribute__((noinline)) void handleSitePage(size_t idx, vnode_t vp, mem
 		return;
 	}
 
+	if ((d == Decision::Apply || d == Decision::AlreadyApplied) && !pageMatches(pageOffset, page)) {
+		OSIncrementAtomic(&st.refused);
+		if (takeLogBudget())
+			SYSLOG(MODULE_SHORT, "%s: unexpected page digest at 0x%llx - leaving page untouched", s.id, pageOffset);
+		requestStatusPublish();
+		return;
+	}
+
 	switch (d) {
 		case Decision::Duplicate:
 			OSIncrementAtomic(&st.refused);
@@ -257,7 +270,7 @@ static __attribute__((noinline)) void handleSitePage(size_t idx, vnode_t vp, mem
 
 static void patchedCsValidatePage(vnode_t vp, memory_object_t pager, memory_object_offset_t page_offset, const void *data, int *validated_p, int *tainted_p, int *nx_p) {
 	FunctionCast(patchedCsValidatePage, orgCsValidatePage)(vp, pager, page_offset, data, validated_p, tainted_p, nx_p);
-	if (UNLIKELY(data == nullptr))
+	if (UNLIKELY(data == nullptr || !validationPassed(validated_p, tainted_p, nx_p)))
 		return;
 
 	// Hot path: one integer comparison per site. Only pages at a verified file
@@ -271,7 +284,13 @@ static void patchedCsValidatePage(vnode_t vp, memory_object_t pager, memory_obje
 #pragma mark - Plugin start
 
 static void pluginStart() {
-	gEnabled = checkKernelArgument("-btlfxcsrusb");
+	gKernelMatches = kernelMatches(::version);
+	const bool requested = checkKernelArgument("-btlfxcsrusb");
+	if (requested && !gKernelMatches) {
+		SYSLOG(MODULE_SHORT, "kernel build differs from the verified 24H326 kernel - inactive");
+		return;
+	}
+	gEnabled = requested;
 	gGatesEnabled = gEnabled && !checkKernelArgument("-csrusbnogate");
 	SYSLOG(MODULE_SHORT, "CSRUSBFixup %s, kernel %d.%d, %s%s", xStringify(MODULE_VERSION),
 		   static_cast<int>(getKernelVersion()), static_cast<int>(getKernelMinorVersion()),
