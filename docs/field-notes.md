@@ -59,3 +59,5 @@ Follow the cancel and reissue sequence through restart reason 654. Treat wake ha
 The Galaxy saw nearby devices during the 45-second window but missed the test service. The client callback was insufficient evidence.
 
 The source and test notes were recoverable without the original installation. No second radio trial took place at this point.
+
+A local callback can receive zero during cleanup even if the controller never sent a successful response.

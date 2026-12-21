@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the advertising control flow in docs/bluetoothd-analysis.md §§12–13 and 20.
+"""Check the advertising control flow in docs/bluetoothd-analysis.md §§12–13, 20–21.
 
 Reads only the known 24H326 system binary. Offsets below are relative to
 the x86_64 slice. No live process, USB access, or modification is involved.
@@ -213,3 +213,57 @@ expect(0x152fa3, "89 d8")
 target(0x15302e, "e8", 0x15a0e7)
 target(0x153033, "85 c0 0f 85", 0x15328f)
 target(0x1532e9, "bf 7b 02 00 00 48 89 c6 e8", 0x0d5b40)
+
+# The callback for 0x2005 is shared by genuine events and local cleanup.
+# Check the selected wrapper, record layout, real event match and local
+# error paths independently. A callback argument of zero is ambiguous.
+for idx in (0xa5, 0xa6, 0xa8, 0xa9, 0xaa):
+    slot = 0xa43360 + 24 * idx
+    opcode, = struct.unpack_from("<H", image, slot + 2)
+    check(opcode == 0x2000 + idx - 0xa0 and image[slot + 0x12] == 0,
+          f"0x{opcode:04x} descriptor selects return format zero")
+expect(0x146b03, "49 89 f6")
+expect(0x146ce9, "c6 45 88 0e 41 0f b7 47 02 66 89 45 84 66 89 5d 86")
+target(0x146d43, "e8", 0x14ef50)
+expect(0x146d48, "48 89 45 90")
+expect(0x14ef54, "0f b6 47 12")
+target(0x14ef5e, "48 8d 0d", 0x14f26c)
+table(0x14f26c, 0, 0x14ef6e)
+target(0x14ef6e, "48 8d 05", 0x14fa0a)
+expect(0x14fa0a, "55 48 89 e5 5d ff e6")
+
+# Command Complete response with status byte, matched to an expected event.
+expect(0x15a1c4, "b8 5b 02 00 00 66 39 d1 74 38")
+expect(0x15a1da, "c1 e6 05 41 0f 10 06 41 0f 10 4e 10")
+target(0x15a1ff, "e8", 0x15a23e)
+target(0x156fad, "0f 86", 0x157123)
+target(0x156fc3, "0f b6 3c 02 e8", 0x19564b)
+target(0x19565e, "48 8d 0d", 0x845dd8)
+statuses = struct.unpack_from("<67I", image, 0x845dd8)
+check(statuses[0] == 0 and all(statuses[1:]) and statuses[0x12] == 718,
+      "in-range controller status zero is unique, invalid parameters maps to 718")
+expect(0x156fcc, "41 89 c6")
+target(0x156fff, "e8", 0x15a401)
+target(0x15a40d, "bf 0e 00 00 00 5d e9", 0x15a418)
+expect(0x15a455, "46 38 6c 23 fd 74 07 46 38 6c 23 fe 75 38")
+expect(0x15a463, "66 42 39 54 23 f9 75 30 41 81 fe 00 fc 00 00 72 3e")
+target(0x15a4d3, "e8", 0x15a062)
+target(0x15a4d8, "e8", 0x15a23e)
+expect(0x15705c, "48 8b 75 98 48 8d 95 c0 fd ff ff 44 89 f7 ff 55 90")
+
+# Queued and expected records can also be drained with a local error.
+target(0x143476, "e8", 0x152c56)
+target(0x14347b, "e8", 0x15a5b4)
+target(0x152c86, "bf 81 00 00 00 e8", 0x157ac4)
+target(0x15a5da, "bf 81 00 00 00 e8", 0x157ac4)
+target(0x15a333, "48 8d 3d", 0x15a638)
+target(0x15a642, "bf 6d 02 00 00 48 89 de e8", 0x157ac4)
+target(0x153208, "e8", 0x157ac4)
+expect(0x157ad6, "48 89 f3 41 89 fe")
+expect(0x157c3b, "84 c0 74 54")
+target(0x157c93, "41 81 fe 6d 02 00 00 0f 85", 0x157e86)
+target(0x157e8b, "41 83 ff 0e 0f 84", 0x157f1d)
+target(0x157f49, "0f b7 7b 06 e8", 0x19550d)
+target(0x195529, "48 8d 0d", 0xa43360)
+expect(0x157f52, "31 c9 80 78 12 00 44 0f 44 f1")
+expect(0x157f5c, "48 8b 73 18 44 89 f7 4c 89 fa ff 53 10")
