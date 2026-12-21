@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
 		size_t changed = 0;
 		for (size_t i = 0; i < kCsPageSize; i++) {
 			uint64_t fo = pageBase(s.fileOffset) + i;
-			if (fo < bin.size() && page[i] != bin[fo]) changed++;
+			if (fo < patched.size() && page[i] != patched[fo]) changed++;
 		}
 		size_t expectChanged = 0;
 		for (size_t i = 0; i < s.editSize; i++) expectChanged += s.edit[i] != s.context[s.editOffset + i];
@@ -144,6 +144,14 @@ int main(int argc, char **argv) {
 		CHECK(decide(s, pageBase(s.fileOffset), neg) == Decision::Duplicate, "context duplicated in page -> Duplicate (refuse)");
 
 		CHECK(decide(s, pageBase(s.fileOffset) + kCsPageSize, page) == Decision::NotThisPage, "same bytes at another page offset -> NotThisPage");
+	}
+
+	// All edits must coexist, including multiple commands on the same page.
+	for (const auto &site : kSites) {
+		uint8_t page[kCsPageSize];
+		pageAt(patched, pageBase(site.fileOffset), page);
+		CHECK(decide(site, pageBase(site.fileOffset), page) == Decision::AlreadyApplied,
+			  "%s still matches after every edit", site.id);
 	}
 
 	if (writePatched) {

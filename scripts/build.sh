@@ -8,6 +8,7 @@
 set -euo pipefail
 
 CONFIG="${1:-Release}"
+case "$CONFIG" in Release|Debug) ;; *) echo "usage: $0 [Release|Debug]" >&2; exit 2 ;; esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(cat "$ROOT/VERSION")"
 BUNDLE_ID="local.csrusbfixup.CSRUSBFixup"

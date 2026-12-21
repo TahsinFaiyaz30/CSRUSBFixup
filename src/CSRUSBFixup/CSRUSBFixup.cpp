@@ -47,6 +47,9 @@
 //  command until it is replugged.  bluetoothd sends it in its init chain.
 //  Linux never sends 0x0C31.
 //
+//  Write Num Broadcast Retransmissions (0x0C2A) also wedges this clone.
+//  Both configuration and parameter restore continue on sender status 0x274.
+//
 //  Fix
 //  ---
 //  In memory, when the containing code page of /usr/sbin/bluetoothd is
@@ -72,12 +75,12 @@
 //                          chain as for a controller that rejects 0x0C31.
 //                          (A 0x274 gate would abort the chain here.)
 //  Nothing on disk is modified; removing the boot argument or the kext reverts
-//  everything at the next bluetoothd launch.
+//  the plugin changes on the next boot.
 //
 //  Safety rules implemented here
 //  -----------------------------
 //  * Opt-in only: does nothing unless boot-arg -btlfxcsrusb is present.
-//    -csrusbnogate keeps only the bmRequestType fix; -csrusboff disables the
+//    -csrusbnogate keeps only the transport fixes; -csrusboff disables the
 //    plugin entirely (Lilu standard).
 //  * Only Darwin 24 (macOS 15 Sequoia) (Lilu min/max kernel).
 //  * Every patch is pinned to its verified location: the exact fat-file page
@@ -87,7 +90,7 @@
 //    /usr/sbin/bluetoothd.  Anything else (another build, another binary, an
 //    unexpected byte) leaves the page untouched and is logged.
 //  * Only the bytes listed as "edit" are written (1 to 12 bytes per site).
-//  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31) and keeps
+//  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31, 0x0C2A) and keeps
 //    the transport fixes (bmRequestType, event read size).
 //
 

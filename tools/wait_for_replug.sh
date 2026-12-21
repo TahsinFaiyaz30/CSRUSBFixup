@@ -11,32 +11,40 @@
 #        default command: tools/replay_bluetoothd_init.sh
 # Exit status: the command's, or 2 on timeout.
 
-set -u
+set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 timeout=1800
 if [ "${1:-}" = "--timeout" ]; then timeout="$2"; shift 2; fi
 [ $# -gt 0 ] || set -- "$here/tools/replay_bluetoothd_init.sh"
 
-# Prints the IORegistry entry ID of the first USB device with VID 0x0A12 and
-# PID 0x0001, or nothing. ioreg lists idProduct before idVendor.
+mkdir -p "$here/build"
+lock="$here/build/watcher.lock"
+mkdir "$lock" 2>/dev/null || { echo "Watcher already locked ($lock)" >&2; exit 2; }
+trap 'rmdir "$lock"' EXIT
+trap 'exit 2' HUP INT TERM
+
+# Require one matching controller with the tested USB revision. A transient
+# ioreg failure must never look like a fresh replug of the same entry.
 dongle_id() {
   ioreg -p IOUSB -w0 -l | awk '
-    /^[ |]*\+-o /       { match($0, /id 0x[0-9a-f]+/); id = substr($0, RSTART + 3, RLENGTH - 3); v = ""; p = ""; done = 0 }
+    /^[ |]*\+-o /       { match($0, /id 0x[0-9a-f]+/); id = substr($0, RSTART + 3, RLENGTH - 3); v = ""; p = ""; b = ""; done = 0 }
+    /"bcdDevice" = /    { b = $NF }
     /"idVendor" = /     { v = $NF }
     /"idProduct" = /    { p = $NF }
-    (v == "2578" && p == "1" && !done) { print id; done = 1; exit }'
+    (v == "2578" && p == "1" && b && !done) { seen++; if (b == "34961") match_id = id; done = 1 }
+    END { if (seen > 1) exit 2; if (match_id) print match_id }'
 }
 
-before="$(dongle_id)"
+before="$(dongle_id)" || { echo "Ambiguous USB devices"; exit 2; }
 echo "$(date '+%H:%M:%S') dongle entry ID now: ${before:-<not present>}. Waiting up to ${timeout}s for a replug..."
 deadline=$(( $(date +%s) + timeout ))
-seen_gone=0
 while :; do
   now="$(dongle_id)"
-  [ -z "$now" ] && seen_gone=1
-  if [ -n "$now" ] && { [ "$now" != "$before" ] || [ "$seen_gone" = 1 ]; }; then
+  if [ -n "$now" ] && [ "$now" != "$before" ]; then
     echo "$(date '+%H:%M:%S') dongle back as entry ID $now (was ${before:-<not present>}). Settling 5 s."
     sleep 5
+    [ "$(dongle_id)" = "$now" ] || continue
+    export CSRUSB_ENTRY_ID="$now"
     break
   fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -46,4 +54,4 @@ while :; do
   sleep 1
 done
 echo "$(date '+%H:%M:%S') running: $*"
-exec "$@"
+"$@"

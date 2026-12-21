@@ -13,3 +13,5 @@ The full-length reply now gets through. The next hang occurs at Set Controller T
 Use the existing unsupported-command continuation so the setup chain can advance.
 
 The first 22 steps completed with 0x0C31 gated. Write Num Broadcast Retransmissions left the controller unresponsive.
+
+Both callers already know how to handle the unsupported status.

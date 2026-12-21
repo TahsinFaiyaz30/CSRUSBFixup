@@ -164,6 +164,33 @@ static const uint8_t kEditGate0C31Init[] = {
 	0xEB, 0x6D,                                     // jmp   0x1001455e0          ; return
 };
 
+// Site 6: Write Num Broadcast Retransmissions (0x0C2A), chain. See docs/bluetoothd-analysis.md.
+// A sender result of 0x274 takes the existing unsupported-command continuation.
+// Context VM 0x10013b140 .. 0x10013b181, fat file offset 0x13f140.
+static const uint8_t kCtxGate0C2AChain[] = {
+	0x48, 0x8B, 0x05, 0x69, 0x47, 0x91, 0x00, 0x0F, 0xB7, 0x48,
+	0x0C, 0x66, 0x89, 0x0D, 0xD6, 0x47, 0x91, 0x00, 0x0F, 0xB6,
+	0x50, 0x0E, 0x48, 0x8D, 0x35, 0xB1, 0x00, 0x00, 0x00, 0xBF,
+	0x57, 0x00, 0x00, 0x00, 0x31, 0xC0,
+	0xE8, 0x0B, 0xB9, 0x00, 0x00,  // call 0x100146a74 <-- edit (+36)
+	0x85, 0xC0, 0x74, 0x72, 0x89, 0xC3, 0x3D, 0x74, 0x02, 0x00,
+	0x00, 0x75, 0x0C, 0xBF, 0x74, 0x02, 0x00, 0x00, 0xE8, 0x8E,
+	0x00, 0x00, 0x00, 0xEB, 0x5D,
+};
+
+// Site 7: Write Num Broadcast Retransmissions (0x0C2A), restore. See docs/bluetoothd-analysis.md.
+// A sender result of 0x274 takes the existing unsupported-command continuation.
+// Context VM 0x10015ec43 .. 0x10015ec78, fat file offset 0x162c43.
+static const uint8_t kCtxGate0C2ARestore[] = {
+	0x4C, 0x8D, 0x35, 0x22, 0xB6, 0x90, 0x00, 0x41, 0xC6, 0x06,
+	0x01, 0x0F, 0xB6, 0x15, 0x66, 0x11, 0x8F, 0x00, 0x48, 0x8D,
+	0x35, 0xA7, 0x08, 0x00, 0x00, 0xBF, 0x57, 0x00, 0x00, 0x00,
+	0x31, 0xC0,
+	0xE8, 0x0C, 0x7E, 0xFE, 0xFF,  // call 0x100146a74 <-- edit (+32)
+	0x41, 0xC6, 0x06, 0x00, 0x85, 0xC0, 0x74, 0x51, 0x89, 0xC3,
+	0x3D, 0x74, 0x02, 0x00, 0x00, 0x74, 0x41,
+};
+
 struct PatchSite {
 	const char *id;
 	const char *what;
@@ -176,7 +203,7 @@ struct PatchSite {
 	bool gate;                  // HCI command gate (disabled by -csrusbnogate)
 };
 
-static const PatchSite kSites[] = {
+static constexpr PatchSite kSites[] = {
 	{"hci-bmrequesttype", "bm3_usb HCI command bmRequestType 0x21 -> 0x20",
 		0xd1a44, kCtxBmRequestType, sizeof(kCtxBmRequestType), 14, kEditBmRequestType, sizeof(kEditBmRequestType), false},
 	{"gate-0c2f-chain", "skip Write Synchronous Flow Control Enable (0x0C2F) in the configuration chain",
@@ -187,6 +214,10 @@ static const PatchSite kSites[] = {
 		0xd4221, kCtxEventReadSize, sizeof(kCtxEventReadSize), 31, kEditEventReadSize, sizeof(kEditEventReadSize), false},
 	{"gate-0c31-init", "skip Set Controller To Host Flow Control (0x0C31) at init via its own \"unsupported (ignoring)\" callback",
 		0x14954f, kCtxGate0C31Init, sizeof(kCtxGate0C31Init), 24, kEditGate0C31Init, sizeof(kEditGate0C31Init), true},
+	{"gate-0c2a-chain", "skip Write Num Broadcast Retransmissions (0x0C2A) during chain",
+		0x13f140, kCtxGate0C2AChain, sizeof(kCtxGate0C2AChain), 36, kEditNotSupported, sizeof(kEditNotSupported), true},
+	{"gate-0c2a-restore", "skip Write Num Broadcast Retransmissions (0x0C2A) during restore",
+		0x162c43, kCtxGate0C2ARestore, sizeof(kCtxGate0C2ARestore), 32, kEditNotSupported, sizeof(kEditNotSupported), true},
 };
 
 static constexpr size_t kSiteCount = sizeof(kSites) / sizeof(kSites[0]);
@@ -197,19 +228,23 @@ static constexpr size_t inPage(uint64_t off) { return static_cast<size_t>(off & 
 
 // Layout checks: every context fits the replace buffer, lies inside one page,
 // and every edit lies inside its context.
-static_assert(sizeof(kCtxBmRequestType) <= kMaxContext && sizeof(kCtxGate0C2FChain) <= kMaxContext &&
-			  sizeof(kCtxGate0C2FSetter) <= kMaxContext && sizeof(kCtxEventReadSize) <= kMaxContext &&
-			  sizeof(kCtxGate0C31Init) <= kMaxContext, "context larger than kMaxContext");
-static_assert(inPage(0xd1a44) + sizeof(kCtxBmRequestType) <= kCsPageSize, "site 1 crosses a page");
-static_assert(inPage(0x13f547) + sizeof(kCtxGate0C2FChain) <= kCsPageSize, "site 2 crosses a page");
-static_assert(inPage(0x162d6b) + sizeof(kCtxGate0C2FSetter) <= kCsPageSize, "site 3 crosses a page");
-static_assert(inPage(0xd4221) + sizeof(kCtxEventReadSize) <= kCsPageSize, "site 4 crosses a page");
-static_assert(inPage(0x14954f) + sizeof(kCtxGate0C31Init) <= kCsPageSize, "site 5 crosses a page");
-static_assert(14 + sizeof(kEditBmRequestType) <= sizeof(kCtxBmRequestType), "site 1 edit outside context");
-static_assert(25 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FChain), "site 2 edit outside context");
-static_assert(32 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FSetter), "site 3 edit outside context");
-static_assert(31 + sizeof(kEditEventReadSize) <= sizeof(kCtxEventReadSize), "site 4 edit outside context");
-static_assert(24 + sizeof(kEditGate0C31Init) <= sizeof(kCtxGate0C31Init), "site 5 edit outside context");
+static constexpr bool validLayout() {
+	for (size_t i = 0; i < kSiteCount; ++i) {
+		const auto &site = kSites[i];
+		if (!site.size || site.size > kMaxContext || !site.editSize ||
+			inPage(site.fileOffset) + site.size > kCsPageSize ||
+			site.editOffset >= site.size || site.editSize > site.size - site.editOffset)
+			return false;
+		for (size_t j = 0; j < i; ++j) {
+			const auto &other = kSites[j];
+			if (site.fileOffset < other.fileOffset + other.size &&
+				other.fileOffset < site.fileOffset + site.size)
+				return false;
+		}
+	}
+	return true;
+}
+static_assert(validLayout(), "invalid layout or overlapping patch contexts");
 
 // Compares the verified context outside the edit window.
 static inline bool contextMatches(const PatchSite &s, const uint8_t *p) {

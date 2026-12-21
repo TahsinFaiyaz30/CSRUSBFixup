@@ -1,7 +1,7 @@
 /*
  * csr_hci_probe.c - CSRUSBFixup diagnostic
  *
- * Sends harmless HCI commands (Reset 0x0C03, Read Local Version 0x1001, or a
+ * Sends diagnostic HCI commands (Reset 0x0C03, Read Local Version 0x1001, or a
  * raw opcode with parameters, e.g. Write SCO Flow Control Enable 0x0C2F) to a
  * USB Bluetooth controller through Apple's IOUSBLib, using the SAME call that
  * bluetoothd's bm3_usb transport uses (IOUSBDeviceInterface DeviceRequest on
@@ -28,7 +28,8 @@
  *       short packet, so an event that exactly fills its packets (e.g. a 16-byte
  *       event) waits for a zero-length packet (ZLP) or for the next event.
  *   Each step logs its reads as "usb: 16+16+6" ("Z" = zero-length packet).
- *   e.g.  --seq 20:reset,20:op0c2e,20:op0c2f-01@5,20:version
+ *   e.g.  --seq 20:reset,20:version
+ *   --replay requires the tested revision and expected Command Complete statuses.
  *
  * WARNING: this clone never completes some commands it advertises (verified:
  * Read Synchronous Flow Control Enable 0x0C2E; Write 0x0C2F per BTstack log)
@@ -153,12 +154,13 @@ static void describe_event(const UInt8 *e, UInt32 n) {
 int main(int argc, char **argv) {
     int vid = 0x0A12, pid = 0x0001;
     const char *seq = "21:reset,20:reset,21:version,20:version,21:reset,20:reset";
-    int stop_on_silence = 0;
+    int stop_on_silence = 0, replay = 0, failed = 0;
     UInt32 read_size_opt = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--vid") && i + 1 < argc) vid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--pid") && i + 1 < argc) pid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--seq") && i + 1 < argc) seq = argv[++i];
+        else if (!strcmp(argv[i], "--replay")) replay = stop_on_silence = 1;
         else if (!strcmp(argv[i], "--stop-on-silence")) stop_on_silence = 1;
         else if (!strcmp(argv[i], "--read-size") && i + 1 < argc) read_size_opt = (UInt32)strtoul(argv[++i], NULL, 0);
         else { fprintf(stderr, "usage: %s [--vid N] [--pid N] [--stop-on-silence] [--read-size N] [--seq 21:reset,20:version,...]\n", argv[0]); return 2; }
@@ -175,6 +177,17 @@ int main(int argc, char **argv) {
     printf("device %04X:%04X bcdDevice 0x%04X locationID 0x%08X\n", vid, pid,
            (unsigned)get_num_prop(svc, "bcdDevice"), (unsigned)get_num_prop(svc, "locationID"));
 
+    uint64_t registry_id = 0;
+    if (IORegistryEntryGetRegistryEntryID(svc, &registry_id) != KERN_SUCCESS) return 1;
+    printf("USB entry ID 0x%llx\n", (unsigned long long)registry_id);
+    const char *expected = getenv("CSRUSB_ENTRY_ID");
+    if ((expected && strtoull(expected, NULL, 0) != registry_id) ||
+        (replay && (vid != 0x0A12 || pid != 1 || get_num_prop(svc, "bcdDevice") != 0x8891))) {
+        fprintf(stderr, "Unexpected USB attachment or revision. No command sent.\n");
+        IOObjectRelease(svc);
+        return 1;
+    }
+
     IOCFPlugInInterface **plug = NULL;
     SInt32 score = 0;
     kern_return_t kr = IOCreatePlugInInterfaceForService(svc, kIOUSBDeviceUserClientTypeID,
@@ -188,7 +201,7 @@ int main(int argc, char **argv) {
 
     kr = (*dev)->USBDeviceOpen(dev);
     printf("USBDeviceOpen: 0x%08x %s\n", kr, kr_name(kr));
-    int dev_open = (kr == kIOReturnSuccess);
+    if (kr != kIOReturnSuccess) { (*dev)->Release(dev); return 1; }
 
     /* find interface 0 (HCI: class E0/01/01, endpoints intr-IN, bulk-OUT, bulk-IN) */
     IOUSBFindInterfaceRequest req = {kIOUSBFindInterfaceDontCare, kIOUSBFindInterfaceDontCare,
@@ -237,6 +250,11 @@ int main(int argc, char **argv) {
     printf("interrupt-IN reads of %u byte(s)%s\n", (unsigned)rsize,
            packet_reads ? " (one packet per read, as Linux btusb)" : (rsize == 272 ? " (as bluetoothd)" : ""));
 
+    if (replay && (intr_mps != 16 || !packet_reads)) {
+        fprintf(stderr, "Unexpected event endpoint or read size. No command sent.\n");
+        return 1;
+    }
+
     CFRunLoopSourceRef src = NULL;
     kr = (*intf)->CreateInterfaceAsyncEventSource(intf, &src);
     if (kr || !src) { printf("CreateInterfaceAsyncEventSource failed 0x%08x\n", kr); return 1; }
@@ -283,8 +301,19 @@ int main(int argc, char **argv) {
         step++;
 
         const UInt16 sent_op = (UInt16)(cmd[0] | (cmd[1] << 8));
+        if (replay && (rt != 0x20 || sent_op == 0x0C2E || sent_op == 0x0C2F ||
+                       sent_op == 0x0C31 || sent_op == 0x0C2A)) {
+            printf("STOPPED: unsafe replay step %d (%s), no command sent\n", step, what);
+            failed = 1;
+            break;
+        }
         ReadCtx c = {0};
         IOReturn rk = (*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c);
+        if (rk != kIOReturnSuccess) {
+            printf("STOPPED: cannot start interrupt read (0x%08x), no command sent\n", rk);
+            failed = 1;
+            break;
+        }
         IOUSBDevRequestTO r = {0};
         r.bmRequestType = (UInt8)rt; r.bRequest = 0; r.wValue = 0; r.wIndex = ifnum;
         r.wLength = cmdlen; r.pData = cmd; r.noDataTimeout = 1000; r.completionTimeout = 1000;
@@ -301,7 +330,7 @@ int main(int argc, char **argv) {
         int nreads = 0;
         UInt32 match_len = 0;
         CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + wait_s;
-        if (rk != kIOReturnSuccess) printf(" | ReadPipeAsync failed 0x%08x", rk);
+        int expected_complete = 0;
         while (read_pending) {
             double remaining = deadline - CFAbsoluteTimeGetCurrent();
             if (!c.done && remaining > 0) CFRunLoopRunInMode(kCFRunLoopDefaultMode, remaining, true);
@@ -319,6 +348,9 @@ int main(int argc, char **argv) {
                 int is_cs = (n >= 6 && e[0] == 0x0F && (UInt16)(e[4] | (e[5] << 8)) == sent_op);
                 if (!matched && (is_cc || is_cs)) {
                     matched = 1; match_len = n;
+                    // LE Create Connection Cancel with no pending initiation
+                    // should return Command Disallowed. No other error is expected.
+                    expected_complete = is_cc && e[5] == (sent_op == 0x200E ? 0x0C : 0x00);
                     printf(" | event: "); print_event(e, n); describe_event(e, n);
                 } else if (n >= 3 && e[0] == 0x3E && e[2] == 0x02) {
                     adv_reports++;
@@ -363,9 +395,14 @@ int main(int argc, char **argv) {
         if (zlp == 0) printf(" | NO ZLP after the %u-byte event", (unsigned)match_len);
         if (g_asm_len) printf(" | %u byte(s) of an incomplete event buffered", (unsigned)g_asm_len);
         printf("\n");
-        int good = (ck == kIOReturnSuccess && matched);
+        int good = (ck == kIOReturnSuccess && matched && (!replay || expected_complete));
         if (rt == 0x20) { tot20++; ok20 += good; } else if (rt == 0x21) { tot21++; ok21 += good; }
-        if (stop_on_silence && !matched) {
+        if (stop_on_silence && !good) {
+            failed = 1;
+            if (matched || ck != kIOReturnSuccess) {
+                printf("STOPPED: USB failure or unexpected completion for step %d (%s)\n", step, what);
+                break;
+            }
             printf("STOPPED: no answer for step %d (%s). The controller may now ignore every command\n"
                    "         until it is unplugged and plugged back in.\n", step, what);
             break;
@@ -378,7 +415,7 @@ int main(int argc, char **argv) {
     CFRunLoopRemoveSource(CFRunLoopGetCurrent(), src, kCFRunLoopDefaultMode);
     (*intf)->USBInterfaceClose(intf);
     (*intf)->Release(intf);
-    if (dev_open) (*dev)->USBDeviceClose(dev);
+    (*dev)->USBDeviceClose(dev);
     (*dev)->Release(dev);
-    return 0;
+    return (failed || step == 0) ? 1 : 0;
 }
