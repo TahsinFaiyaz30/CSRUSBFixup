@@ -99,3 +99,5 @@ Check playback while the mouse is off, then verify HID input and scanning when i
 Music stayed clear during the mouse-off trial. The mouse reconnected automatically after a short failed link, with no timer cancel or reason 654.
 
 Reconstruct only recognized edits in a private copy, then check the signed slots and complete file identities. Keep the runtime checks intact.
+
+After a refused scan start, the observer could stay in Starting. The client received no callbacks and issued no new scan command.
