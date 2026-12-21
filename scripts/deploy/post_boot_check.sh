@@ -2,6 +2,11 @@
 # Read-only collection for the native trial. No raw USB/HCI access or sudo.
 set -euo pipefail
 umask 077
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --snapshot ) ]]; then
+  echo "Usage: $0 [--snapshot]" >&2
+  exit 2
+fi
+snapshot="${1:-}"
 project="$(cd "$(dirname "$0")/../.." && pwd)"
 out="$project/test-results/raw/post-boot-$(date +%Y%m%d-%H%M%S)-$$.txt"
 mkdir -p "$(dirname "$out")"
@@ -13,6 +18,15 @@ if [[ ! "$start" =~ ^[0-9]+$ ]]; then echo 'Cannot determine boot time' >&2; exi
 boot_logs() {
   /usr/bin/log show --start "@$start" --style compact --predicate "$1" --info --no-pager 2>/dev/null ||
     echo "WARNING log unavailable"
+}
+usb_ownership() {
+  # A stale device client can outlive both interface clients after USB loss.
+  # Report counts only. Do not open the controller or collect device addresses.
+  ioreg -r -n 'BT DONGLE10' -w0 -d 4 | LC_ALL=C awk '
+    /[+]\-o BT DONGLE10@.*<class IOUSBHostDevice,/ { devices++ }
+    /[+]\-o bluetoothd .*<class AppleUSBHostInterfaceUserClient,/ { interfaces++ }
+    END { printf "USB host devices %d, bluetoothd interface clients %d\n", devices, interfaces }
+  ' || echo "USB ownership unavailable"
 }
 {
   echo "## macOS"; sw_vers; uname -r; echo "Boot time $(date -r "$start")"
@@ -30,10 +44,13 @@ boot_logs() {
   ioreg -r -c CSRUSBFixup -l -w0 | grep -E '"csrusb-|"VersionInfo"' || echo "CSRUSBFixup absent from IORegistry"
   echo "## USB attachment"
   ioreg -p IOUSB -r -n 'BT DONGLE10' -l -w0 | grep -E 'BT DONGLE10@|"(bcdDevice|locationID|idVendor|idProduct)"' || echo "BT DONGLE10 absent"
+  echo "bluetoothd PID $(pgrep -x bluetoothd || echo unavailable)"
+  usb_ownership
   echo "## Controller reported by macOS"
-  system_profiler SPBluetoothDataType -json 2>/dev/null | /usr/bin/python3 -I -c '
+  system_profiler SPBluetoothDataType -json -timeout 10 2>/dev/null | /usr/bin/python3 -I -c '
 import json, sys
-for group in json.load(sys.stdin).get("SPBluetoothDataType", []):
+groups = json.load(sys.stdin).get("SPBluetoothDataType", [])
+for group in groups:
     if "controller_properties" not in group:
         continue
     c = group["controller_properties"]
@@ -41,14 +58,22 @@ for group in json.load(sys.stdin).get("SPBluetoothDataType", []):
         print(k, c.get("controller_" + k, "unavailable"))
     addr = str(c.get("controller_address") or "").replace(":", "").replace("-", "")
     print("address", "present" if len(addr)==12 and addr.upper() not in ("000000000000","FFFFFFFFFFFF") else "missing or invalid")
+if any("controller_properties" in g for g in groups):
+    print("connected devices", sum(len(g.get("device_connected") or []) for g in groups))
+else:
+    print("controller properties unavailable")
 ' || echo "Profiler unavailable"
+  if [[ "$snapshot" == --snapshot ]]; then
+    echo "Snapshot only, skipped unified logs"
+    exit 0
+  fi
   echo "## Kernel log"
-  boot_logs 'process == "kernel" AND eventMessage CONTAINS[c] "csrusb"' | tail -100
+  boot_logs 'process == "kernel" AND (eventMessage CONTAINS[c] "csrusb" OR eventMessage CONTAINS "BT DONGLE10")' | tail -100
   echo "## bluetoothd initialization and transport"
   # Retain the start of initialization as well as the most recent failures.
   boot_logs 'process == "bluetoothd"' |
     LC_ALL=C awk '{
-      if (tolower($0) ~ /warning log|seteventmask|supported mask|extended features|local supported features|oi_hcicmd|0x0c63|hci initialization|dongle|bm3_usb|timed ?out|write_sco|hci expected|initcmd|hostflowcontrol|interruptpipereadcb|command chain|failed initialization|configuring bluetooth device|third_party|scoflow|ignoring error|restart|hci event timeout|bluetooth error|random.?addr|rotat.*addr|addr.*rotat|bulk.*(read|stall|timeout)|acl.*(stall|timeout|read error)|0x0c2a|0x0c2c|0x0c2f|0x0c31|0x2005/) {
+      if (tolower($0) ~ /warning log|seteventmask|supported mask|extended features|local supported features|oi_hcicmd|0x0c63|hci initialization|dongle|bm3_usb|timed ?out|write_sco|hci expected|initcmd|hostflowcontrol|interruptpipereadcb|command chain|failed initialization|configuring bluetooth device|third_party|scoflow|ignoring error|restart|hci event timeout|bluetooth error|random.?addr|rotat.*addr|addr.*rotat|bulk.*(read|stall|timeout)|acl.*(stall|timeout|read error)|0x0c2a|0x0c2c|0x0c2f|0x0c31|0x2005|stack initialization complete|le_initmultipleadvertising|lebroadcaster.mm::stackdidstart|already initializing|advertising state change/) {
         if (++n <= 150) print; else recent[n%200]=$0
       }
     } END {
@@ -59,5 +84,5 @@ for group in json.load(sys.stdin).get("SPBluetoothDataType", []):
   boot_logs 'process == "launchd" AND eventMessage CONTAINS "com.apple.bluetoothd"' | tail -20
 } 2>&1 | mask > "$out"
 echo "Wrote $out"
-sed '/^## Kernel log/,$d' "$out" | grep -E 'CSRUSBFixup|^-btlfxcsrusb|^bluetooth|^BT DONGLE10|^\+-o BT|^address |^state |^transport |^chipset |"csrusb-(kernel-match|enabled|gates-enabled|routed|[a-z0-9-]+-(patched|refused|already))"' || true
+sed '/^## Kernel log/,$d' "$out" | grep -E 'CSRUSBFixup|^-btlfxcsrusb|^bluetooth|^BT DONGLE10|^\+-o BT|^address |^state |^transport |^chipset |^USB host devices|^connected devices|unavailable$|^Snapshot only|"csrusb-(kernel-match|enabled|gates-enabled|routed|[a-z0-9-]+-(patched|refused|already))"' || true
 grep '^WARNING log' "$out" || true

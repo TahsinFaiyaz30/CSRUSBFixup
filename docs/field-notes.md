@@ -45,3 +45,5 @@ Once discovery stopped, the saved connection carried audible A2DP audio at 44.1 
 Pointer movement and scrolling worked during playback. The Bluetooth switch in System Settings also worked in this trial.
 
 Track the client callback separately from the controller enable command and reception on a second device.
+
+Both paired devices were present after recovery. The snapshot records USB ownership separately from the reported power state.
