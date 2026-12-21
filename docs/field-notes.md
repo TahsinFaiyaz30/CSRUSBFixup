@@ -25,3 +25,5 @@ Pin the kernel and the complete code pages for Sequoia build 24H326. Reject unkn
 The test used a separate USB boot volume. A dry run checked the proposed changes against a verified copy.
 
 Keep the unmodified configuration available for comparison and rollback. Collect the boot status without claiming a connection.
+
+The executable and property list on USB matched the packaged files before boot.
