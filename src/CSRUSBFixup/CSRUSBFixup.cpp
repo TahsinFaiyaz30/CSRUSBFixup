@@ -89,6 +89,8 @@
 //      le-keep-scan-params timing update become NOPs. The pending connection
 //                          keeps its running parameters until it completes.
 //                          Other cancel callers are unchanged.
+//  scan-idle-712           Release a failed scan start to Idle after
+//                          Apple's stopped callback reports 712.
 //  Nothing on disk is modified; removing the boot argument or the kext reverts
 //  the plugin changes on the next boot.
 //
@@ -96,7 +98,8 @@
 //  -----------------------------
 //  * Opt-in only: does nothing unless boot-arg -btlfxcsrusb is present.
 //    -csrusbnogate keeps only the transport fixes; -csrusbnolekeep disables
-//    only the LE pending-connection sites; -csrusboff disables the plugin
+//    both LE groups. -csrusbnoscanidle disables just the scan recovery.
+//    -csrusboff disables the plugin
 //    entirely (Lilu standard).
 //  * Only Darwin 24 (macOS 15 Sequoia) (Lilu min/max kernel).
 //  * Every patch is pinned to its verified location: the exact fat-file page
@@ -164,6 +167,7 @@ static bool gKernelMatches {false};
 static bool gEnabled {false};
 static bool gGatesEnabled {false};
 static bool gLeKeepEnabled {false};
+static bool gScanIdleEnabled {false};
 static bool gRouted {false};
 static mach_vm_address_t orgCsValidatePage {};
 static volatile SInt32 gLogBudget {48};
@@ -177,6 +181,7 @@ static void publishStatus(thread_call_param_t, thread_call_param_t) {
 	self->setProperty("csrusb-enabled", gEnabled);
 	self->setProperty("csrusb-gates-enabled", gGatesEnabled);
 	self->setProperty("csrusb-lekeep-enabled", gLeKeepEnabled);
+	self->setProperty("csrusb-scanidle-enabled", gScanIdleEnabled);
 	self->setProperty("csrusb-routed", gRouted);
 	char key[64];
 	for (size_t i = 0; i < kSiteCount; i++) {
@@ -312,6 +317,7 @@ static void pluginStart() {
 	gEnabled = requested;
 	gGatesEnabled = gEnabled && !checkKernelArgument("-csrusbnogate");
 	gLeKeepEnabled = gGatesEnabled && !checkKernelArgument("-csrusbnolekeep");
+	gScanIdleEnabled = gLeKeepEnabled && !checkKernelArgument("-csrusbnoscanidle");
 	SYSLOG(MODULE_SHORT, "CSRUSBFixup %s, kernel %d.%d, %s%s%s", xStringify(MODULE_VERSION),
 		   static_cast<int>(getKernelVersion()), static_cast<int>(getKernelMinorVersion()),
 		   gEnabled ? "enabled by -btlfxcsrusb" : "inactive (add -btlfxcsrusb to enable)",
@@ -325,6 +331,7 @@ static void pluginStart() {
 			case Group::Transport: gState[i].active = true; break;
 			case Group::Gate:      gState[i].active = gGatesEnabled; break;
 			case Group::LeKeep:    gState[i].active = gLeKeepEnabled; break;
+			case Group::ScanIdle:  gState[i].active = gScanIdleEnabled; break;
 		}
 	}
 

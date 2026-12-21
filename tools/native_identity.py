@@ -26,6 +26,10 @@ CSR = (
     (0x162d8b, "e8e47cfeff", "b874020000"),
     (0x65e3dc, "e84b2cfeff", "0f1f440000"),
     (0x65e43c, "e8eb2bfeff", "0f1f440000"),
+    (0x6b927c, "4183bc24b0070000040f851d0400004c89e7be01000000e8987cfeff"
+               "4183bc24b4070000010f85c10300004c89e7be02000000",
+               "418b9c24b00700008d43fe83e0fd75284c89e78d7001e8997cfeff"
+               "83fb0274184c89e783bfb4070000010f85bc0300008d73fe"),
 )
 CSR = tuple((k, bytes.fromhex(a), bytes.fromhex(b)) for k, a, b in CSR)
 BLUE = (

@@ -69,6 +69,45 @@ extern "C" {
 	int page2Fixture(uint16_t descriptor);
 	const uint8_t *page2GuardStart();
 	uint8_t page2Bitmap[64] {};
+	void scanIdleFixture(void *);
+	const uint8_t *scanIdleGuardStart();
+}
+
+static void testScanIdle(const std::vector<uint8_t> &image) {
+	const auto guard = scanIdleGuardStart();
+	const auto edit = kEditScanIdle;
+	static_assert(sizeof(kEditScanIdle) == 51, "stay inside the stopped callback window");
+	// Exclude only the two rel32 displacements to the fixture's local targets.
+	CHECK(!memcmp(guard, edit, 23) && !memcmp(guard+27, edit+27, 17) &&
+		  !memcmp(guard+48, edit+48, 3), "assembled scan decision and short exits match");
+	auto destination = [&](size_t off) {
+		int32_t rel;
+		memcpy(&rel, edit+off, sizeof(rel));
+		return 0x6b527c + static_cast<int>(off) + 4 + rel;
+	};
+	CHECK(destination(23) == 0x69cf30 && destination(44) == 0x6b5668 &&
+		  0x6b527c + 16 + edit[15] == 0x6b52b4 && 0x6b527c + 32 + edit[31] == 0x6b52b4,
+		  "Idle setter, Active tail and both original return targets");
+	CHECK(!memcmp(image.data()+0x6b9253, "\x41\x81\xfe\xc8\x02\x00\x00\x0f\x85\x6f\x04\x00\x00", 13) &&
+		  !memcmp(image.data()+0x6b92af, "\xe8\x56\x07\x00\x00\xe9\xef\x03\x00\x00", 10),
+		  "original 712 discriminator and observer call/exit stay outside the edit");
+	struct Observer {
+		uint8_t prefix[0x7b0];
+		uint32_t scan, observer, setters, transitions;
+	} obj {};
+	bool correct = true;
+	for (uint32_t i = 0; i < 65540; ++i) {
+		const uint32_t state = i < 65536 ? i : (i == 65536 ? 0x80000002U : UINT32_MAX - (i-65537));
+		for (uint32_t obs = 0; obs < 5; ++obs) {
+			obj.scan = state; obj.observer = obs; obj.setters = obj.transitions = 0;
+			scanIdleFixture(&obj);
+			const bool set = state == 2 || state == 4;
+			correct &= obj.scan == (set ? 1U : state) && obj.setters == unsigned(set) &&
+			           obj.transitions == unsigned(state == 4) &&
+			           obj.observer == (state == 4 ? (obs == 1 ? 2U : 0U) : obs);
+		}
+	}
+	CHECK(correct, "327700 scan/observer pairs, Starting goes Idle without dispatch, Stopping unchanged");
 }
 
 static void testPage2(const std::vector<uint8_t> &image) {
@@ -215,6 +254,7 @@ int main(int argc, char **argv) {
 	}
 	testCachedPages(bin);
 	testPage2(bin);
+	testScanIdle(bin);
 	std::vector<uint8_t> patched = bin;
 	for (size_t si = 0; si < kSiteCount; si++) {
 		const PatchSite &s = kSites[si];

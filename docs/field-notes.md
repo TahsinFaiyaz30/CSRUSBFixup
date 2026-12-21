@@ -101,3 +101,7 @@ Music stayed clear during the mouse-off trial. The mouse reconnected automatical
 Reconstruct only recognized edits in a private copy, then check the signed slots and complete file identities. Keep the runtime checks intact.
 
 After a refused scan start, the observer could stay in Starting. The client received no callbacks and issued no new scan command.
+
+## 0.3.3
+
+The eleventh edit in 0.3.3 lets a later scan proceed. The normal stopping path and the reported error stay intact.

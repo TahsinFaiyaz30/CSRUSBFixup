@@ -89,6 +89,19 @@ class ReliabilityTest(unittest.TestCase):
                 self.assertFalse(report.snapshot_info(good.replace(old, new, 1))["trial_observed"])
         self.assertTrue(report.snapshot_info(snapshot() + "\n-csrusbnolekeep present")["trial_observed"])
 
+    def test_scan_idle_requires_both_le_groups(self):
+        base = snapshot().replace("(0.3.1)", "(0.3.3)")
+        flags = ('-csrusbnolekeep absent', '"csrusb-lekeep-enabled" = Yes',
+                 '-csrusbnoscanidle absent', '"csrusb-scanidle-enabled" = Yes')
+        fields = [f'"csrusb-{site}-{key}" = {value}' for site in report.LE_KEEP | report.SCAN_IDLE
+                  for key, value in (("active", "Yes"), ("patched", 1), ("refused", 0), ("foreign", 0))]
+        full = base + "\n" + "\n".join((*flags, *fields))
+        self.assertTrue(report.snapshot_info(full)["trial_observed"])
+        for entry in (*flags, *fields):
+            with self.subTest(entry=entry):
+                self.assertFalse(report.snapshot_info(full.replace(entry, ""))["trial_observed"])
+        self.assertFalse(report.snapshot_info(full.replace("0.3.3", "0.3.4"))["trial_observed"])
+
     def test_disconnected_accessory_is_not_controller_loss(self):
         info = report.snapshot_info(snapshot().replace("mouse listed", "mouse unlisted")
                                     .replace("devices 2", "devices 1"))

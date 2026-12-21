@@ -32,13 +32,14 @@ class IdentityTests(unittest.TestCase):
             self.assertTrue(self.original.startswith(old, off))
             last = off + len(old)
 
-    def test_observed_views_and_fully_cached_032(self):
+    def test_observed_views_and_fully_cached_releases(self):
         for changes, expected in (
             ((), identity["ORIGINAL"]),
             (csr[:8] + blue, identity["HISTORICAL"]),
             (csr[:2] + blue[:1] + blue[2:], "8ce49a47582427abd3e019dd231a4b8f1204f55cd43049757668c3eee5dcee1a"),
             (csr[:2] + blue, "0a238bd247634531e7ae39b077d9e7973f613b0567a0f27d14a8a888f7f9c2ee"),
-            (csr[:2] + csr[8:] + blue, "51fcea86dedb8edb0ba3b58506a8ecee1db75a78197b2b1d578e9636410d9f7f"),
+            (csr[:2] + csr[8:10] + blue, "51fcea86dedb8edb0ba3b58506a8ecee1db75a78197b2b1d578e9636410d9f7f"),
+            (csr[:10] + blue, None),
             (csr + blue, None),
         ):
             with self.subTest(expected=expected):

@@ -10,8 +10,8 @@
 //  All sites verified on /usr/sbin/bluetoothd from macOS 15.8.4 (24H326),
 //  x86_64 code directory hash (CDHash) 73fd548983cae80c90d23d27c632b03d342a0d53.
 //  x86_64 slice at fat offset 0x4000, so in-page offsets equal slice offsets.
-//  The seven pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
-//  0x148000, 0x149000, 0x162000, 0x65e000) were checked against Apple's signed
+//  The eight pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
+//  0x148000, 0x149000, 0x162000, 0x65e000, 0x6b9000) match Apple's signed
 //  page hashes in that code directory.
 //  Note: a plain read() of bluetoothd can return bytes BlueToolFixup patched in
 //  the page cache (board-id, vendor/chipset checks), so a whole-file SHA-256 is
@@ -270,12 +270,43 @@ static const uint8_t kCtxLeKeepScanParams[] = {
 // nopl 0x0(%rax,%rax,1)
 static const uint8_t kEditSkipCall[] = {0x0F, 0x1F, 0x44, 0x00, 0x00};
 
-// Transport sites are always active. -csrusbnogate disables both command
-// groups; -csrusbnolekeep disables only the LE pending-connection group.
+// Site 11, 24H326 LeObserver::handleScanStoppedEvent. On a refused
+// scan start, the second stopped event (712) leaves Starting latched.
+// The existing status test and both log calls precede this window. For
+// Starting only, use the real Idle setter then the existing return.
+// Re-entering observer dispatch here can immediately reissue the scan.
+// Preserve the Stopping path and all other states. See analysis §27.
+// Context VM 0x1006b526b..0x1006b52b8. Edit 0x1006b527c..0x1006b52ae.
+static const uint8_t kCtxScanIdle[] = {
+	0xe8,0xfe,0x03,0x13,0x00,0x84,0xc0,0x74,0x08,
+	0x4c,0x89,0xf7,0xe8,0xd6,0x9a,0x12,0x00,
+	0x41,0x83,0xbc,0x24,0xb0,0x07,0x00,0x00,0x04,
+	0x0f,0x85,0x1d,0x04,0x00,0x00,
+	0x4c,0x89,0xe7,0xbe,0x01,0x00,0x00,0x00,0xe8,0x98,0x7c,0xfe,0xff,
+	0x41,0x83,0xbc,0x24,0xb4,0x07,0x00,0x00,0x01,
+	0x0f,0x85,0xc1,0x03,0x00,0x00,
+	0x4c,0x89,0xe7,0xbe,0x02,0x00,0x00,0x00,
+	0xe8,0x56,0x07,0x00,0x00,0xe9,0xef,0x03,0x00,0x00,
+};
+static const uint8_t kEditScanIdle[] = {
+	0x41,0x8b,0x9c,0x24,0xb0,0x07,0x00,0x00, // ebx = scan state, callee saved
+	0x8d,0x43,0xfe,0x83,0xe0,0xfd,           // eax = (state - 2) & ~2
+	0x75,0x28,                               // others -> 0x1006b52b4, return
+	0x4c,0x89,0xe7,0x8d,0x70,0x01,           // rdi = self, esi = 1 (Idle)
+	0xe8,0x99,0x7c,0xfe,0xff,                // set scan state, 0x10069cf30
+	0x83,0xfb,0x02,0x74,0x18,                // Starting -> 0x1006b52b4, return
+	0x4c,0x89,0xe7,                          // Stopping only, rdi = self
+	0x83,0xbf,0xb4,0x07,0x00,0x00,0x01,      // compare observer state with 1
+	0x0f,0x85,0xbc,0x03,0x00,0x00,           // other -> 0x1006b5668, observer 0
+	0x8d,0x73,0xfe,                          // esi = 4 - 2, observer 2 as before
+}; // original observer call 0x1006b52af and exit 0x1006b52b4 remain intact
+
+// The scan recovery group also requires the LE pending-connection group.
 enum class Group : uint8_t {
 	Transport,  // USB transport fixes
 	Gate,       // initialization commands this clone advertises but does not answer
 	LeKeep,     // keep a pending LE connection instead of cancelling it
+	ScanIdle,   // unwind a refused scan start without synchronously retrying
 };
 
 struct PatchSite {
@@ -311,6 +342,8 @@ static constexpr PatchSite kSites[] = {
 		0x65e3bc, kCtxLeKeepReduce, sizeof(kCtxLeKeepReduce), 32, kEditSkipCall, sizeof(kEditSkipCall), Group::LeKeep},
 	{"le-keep-scan-params", "keep the pending LE connection when the connection scan timing changes (no 0x200E)",
 		0x65e41c, kCtxLeKeepScanParams, sizeof(kCtxLeKeepScanParams), 32, kEditSkipCall, sizeof(kEditSkipCall), Group::LeKeep},
+	{"scan-idle-712", "release Starting after a stopped callback with status 712",
+		0x6b926b, kCtxScanIdle, sizeof(kCtxScanIdle), 17, kEditScanIdle, sizeof(kEditScanIdle), Group::ScanIdle},
 };
 
 static constexpr size_t kSiteCount = sizeof(kSites) / sizeof(kSites[0]);

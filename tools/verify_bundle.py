@@ -59,7 +59,7 @@ def signed_pages(binary):
     pages = set()
     data = bytearray(data)
     sites = run(ROOT/'build/test_patch_sites', '--catalog').splitlines()
-    require(len(sites) == 10, 'unexpected site count')
+    require(len(sites) == 11, 'unexpected site count')
     contexts = []
     for line in sites:
         name, off, length, edit, orig, changed = line.split()
@@ -75,7 +75,7 @@ def signed_pages(binary):
         contexts.append((name, off, length))
         require(name.encode() + b'\0' in binary and changed in binary, name + ' missing from kext')
         pages.add(off - off % PAGE)
-    require(len(pages) == 7 and len({c[0] for c in contexts}) == len(sites), 'wrong page or site set')
+    require(len(pages) == 8 and len({c[0] for c in contexts}) == len(sites), 'wrong page or site set')
     for off in sorted(pages):
         page = bytearray(data[off:off + PAGE])
         if off == 0xd1000 and page[0x7f4:0x7fb] == bytes.fromhex('81fa5c0a0000eb'):
