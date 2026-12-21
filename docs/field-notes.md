@@ -35,3 +35,5 @@ The seven edits loaded. Setup stopped locally at 0x0C63 because this controller 
 Keep the original send path for supported controllers. This brings 0.3.1 to eight edits.
 
 Only the executable and Info.plist changed between the two staged bundles. The previous build remained available for rollback.
+
+The packaged files matched the 0.3.1 files staged for the native trial.
