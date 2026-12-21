@@ -111,3 +111,5 @@ The external boot configuration no longer removes the failure flag. A latched fa
 The executable and property list matched the package. The downgrade rehearsal preserved the protected boot configuration.
 
 Scanning recovered, but inbound ACL traffic was missing. An unexpected system restart followed. The next boot timed out during Reset and version detection. The cause remains unknown.
+
+Following manual recovery, the mouse and speaker worked together. A 12-second scan delivered every recorded report to the client.
