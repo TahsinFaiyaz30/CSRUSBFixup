@@ -217,6 +217,22 @@ int main(int argc, char **argv) {
 	if (!readFile(files[0], bin)) { printf("cannot read %s\n", files[0]); return 2; }
 	printf("== %s (%zu bytes, %zu pages)\n", files[0], bin.size(), (bin.size() + kCsPageSize - 1) / kCsPageSize);
 
+	// A test run on 0.3.4 may see the previous complete helper. Require
+	// that exact copy and validate the entire page with the new fixture
+	// in private memory. The kext itself rejects the old helper.
+	static_assert(sizeof(kEditUsbOpen) == 114, "USB helper changed");
+	uint8_t prior[sizeof(kEditUsbOpen)];
+	memcpy(prior, kEditUsbOpen, sizeof(prior));
+	memcpy(prior + 89, "\x20\x4e\x00\x00", 4);
+	if (bin.size() >= 0xd4000 && !memcmp(bin.data()+0xd38c4, prior, sizeof(prior))) {
+		uint8_t page[kCsPageSize];
+		pageAt(bin, 0xd3000, page);
+		memcpy(page+0x8c4, kEditUsbOpen, sizeof(prior));
+		if (!pageMatches(0xd3000, page)) return 1;
+		memcpy(bin.data()+0xd38c4, kEditUsbOpen, sizeof(prior));
+		printf("   verified prior 0.3.4 USB helper in private test copy\n");
+	}
+
 	const int valid = 15, clear = 0, partial = 1;
 	CHECK(validationPassed(&valid, &clear, &clear), "validated code eligible");
 	CHECK(!validationPassed(&clear, &clear, &clear) && !validationPassed(&partial, &clear, &clear),
@@ -255,6 +271,18 @@ int main(int argc, char **argv) {
 			printf("   cached trial edit, testing from signed bytes: %s\n", site.id);
 			memcpy(ctx+site.editOffset, site.context+site.editOffset, site.editSize);
 		}
+	}
+	// Test both timing values even when the live page was evicted.
+	{
+		uint8_t fixture[kCsPageSize];
+		pageAt(bin, 0xd3000, fixture);
+		memcpy(fixture+0xb0d, kEditUsbStart, sizeof(kEditUsbStart));
+		memcpy(fixture+0x8c4, prior, sizeof(prior));
+		CHECK(!pageMatches(0xd3000, fixture), "runtime rejects cached 0.3.4");
+		fixture[0x8c4+89] = 0x40;
+		CHECK(!pageMatches(0xd3000, fixture), "runtime rejects torn USB timing");
+		memcpy(fixture+0x8c4, kEditUsbOpen, sizeof(kEditUsbOpen));
+		CHECK(pageMatches(0xd3000, fixture), "runtime recognizes complete 200 ms helper");
 	}
 	testCachedPages(bin);
 	testPage2(bin);

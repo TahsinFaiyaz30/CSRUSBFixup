@@ -36,7 +36,7 @@ CSR = (
                "fefe790031c0e854c9140089d85b415e5dc3",
                "4889fb488b7f20488b07ff90e800000085c07506c703010000005b415e5dc355"
                "4889e5415653498b5f2050504889df488b034889e6ff5078595a85c075326681"
-               "f99188752b4889df488b036a015eff900001000085c07518bf204e0000e86060"
+               "f99188752b4889df488b036a015eff900001000085c07518bf400d0300e86060"
                "71004889df488b0331f6ff9000010000eba8"),
     (0xd3b0d, "0f85dd030000498b7f20488b07488b7588ff507085c00f85c7030000c745cc00"
                "0000000f57c0410f110424498b7f20488b07488db548ffffff488d55ccff90e0"
@@ -50,6 +50,11 @@ CSR = (
                "6641c74718020390"),
 )
 CSR = tuple((k, bytes.fromhex(a), bytes.fromhex(b)) for k, a, b in CSR)
+# Offline only. Pin the exact prior helper separately. The live kext
+# never admits a different release as its own replacement.
+USB034 = CSR[-2][2].replace(bytes.fromhex("bf400d0300e8"), bytes.fromhex("bf204e0000e8"))
+if sha256(USB034).hexdigest() != "21441ef1af76585b84b8e569cf97586a80df15be1aa33b3e5629b67f1ce83f7e":
+    raise ValueError("historical USB helper")
 BLUE = (
     (0xd17f4, bytes.fromhex("81fa5c0a000074"), bytes.fromhex("81fa5c0a0000eb")),
     (0x1b7cbd, bytes.fromhex("81f96f1700007730"), b"\x90" * 8),
@@ -90,7 +95,7 @@ def verified_original(raw):
     for off, original, changed in CSR + BLUE:
         if raw.startswith(original, off):
             continue
-        if not raw.startswith(changed, off):
+        if not raw.startswith(changed, off) and not (off == 0xd38c4 and raw.startswith(USB034, off)):
             raise ValueError(f"unknown edit at {off:#x}")
         observed.append(off)
         image[off:off + len(changed)] = original

@@ -50,7 +50,7 @@ Lhelper:
  call *0x100(%rax)
  test %eax,%eax
  jne Lend
- movl $20000,%edi
+ movl $200000,%edi  // 200 ms requested, matching btusb_setup_csr
  call _testWait   // production targets the 24H326 usleep stub
  movq %rbx,%rdi
  movq (%rbx),%rax

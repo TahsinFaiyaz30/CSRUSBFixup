@@ -28,7 +28,7 @@ static IOReturn step(void *self,char c) {
     return c==fail ? kIOReturnNotResponding : kIOReturnSuccess;
 }
 extern "C" int testWait(unsigned us) {
-    assert(us==20000);
+    assert(us==200000);
     sequence+='W';
     return -1; // interrupted delay must still resume
 }

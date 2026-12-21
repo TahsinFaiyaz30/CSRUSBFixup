@@ -67,6 +67,15 @@ class IdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown edit"):
             verify(sample)
 
+    def test_prior_usb_helper_and_torn_interval(self):
+        sample = bytearray(self.original)
+        for off, old, new in csr[-2:]:
+            sample[off:off+len(old)] = identity["USB034"] if off == 0xd38c4 else new
+        self.assertEqual(verify(sample), (self.original, [0xd38c4, 0xd3b0d]))
+        sample[0xd38c4+89] = 0x40
+        with self.assertRaisesRegex(ValueError, "unknown edit"):
+            verify(sample)
+
     def test_usb_call_requires_helper(self):
         sample = bytearray(self.original)
         off, old, new = csr[-1]

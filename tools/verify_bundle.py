@@ -54,7 +54,11 @@ def directory(data):
 
 
 def signed_pages(binary):
-    data = DAEMON.read_bytes()
+    # Also validate every signed code slot, both whole-file pins, and
+    # complete helper/call combinations before checking a different release.
+    import runpy
+    identity = runpy.run_path(str(ROOT/"tools/native_identity.py"))
+    data, _ = identity["verified_original"](DAEMON.read_bytes())
     base, image, hashes = directory(data)
     pages = set()
     data = bytearray(data)

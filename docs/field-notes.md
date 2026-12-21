@@ -123,3 +123,7 @@ The clone refused scan-response data 2,325 times before enabling advertising for
 Version 0.3.4 requests a 20 ms pause for the matching vendor, product and revision. Preserve USB errors and the normal path for other devices.
 
 Reset and Read Local Version timed out. Both accessories returned after manual recovery, with 389 incoming ACL packets observed.
+
+## 0.3.5
+
+Version 0.3.5 changes the delay for the matched clone. Keep the helper and its caller together on the same verified page.
