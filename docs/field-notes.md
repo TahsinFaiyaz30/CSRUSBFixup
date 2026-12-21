@@ -21,3 +21,5 @@ The controller answered 42 commands, including the 0x0C2C error that macOS toler
 ## 0.3.0
 
 Pin the kernel and the complete code pages for Sequoia build 24H326. Reject unknown changes.
+
+The test used a separate USB boot volume. A dry run checked the proposed changes against a verified copy.
