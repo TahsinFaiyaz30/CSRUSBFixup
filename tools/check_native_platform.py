@@ -170,4 +170,43 @@ target(0x3088a8, "e8", 0x7e5386)
 target(0x308887, "48 8d 05", 0x308c2b)
 cstring(0x308c63, "48 8d 0d", "Root prefs changed")
 expect(0x308c7a, "48 8b 03 48 89 df ff 10")
+# LE Read Supported States (analysis §23): stored as eight bytes, but only
+# single-state bits of byte 0 are ever tested. No combination bit is read.
+STATES = 0xa58aa8
+target(0x146569, "e8", 0x1e5eda)
+cstring(0x14656f, "48 8d 35", "initCmdReadLeSupportedStatesCB")
+target(0x1e5ee1, "48 89 05", STATES)
+for offset, bit in ((0x1e72ed, 0x20), (0x1e7bf0, 0x04), (0x1e7ed2, 0x02),
+                    (0x1e7f38, 0x01), (0x1e7f9e, 0x08), (0x1e95ed, 0x40)):
+    target(offset, "f6 05", STATES, trailing=1)
+    check(image[offset + 6] == bit, f"{BASE + offset:#x} tests states byte 0 mask {bit:#04x}")
+# The only other uses: a diagnostic log of all eight bytes and a reset.
+cstring(0x1e86d2, "48 8d 3d", "supportedStates:%@ ADFlags:%x LeRoles:%x LeCurrentAddressType:%x discoveryType:%x\n")
+target(0x1e86d9, "48 8d 35", STATES)
+expect(0x1e86e0, "ba 08 00 00 00")
+expect(0x1eaa9e, "31 db")
+target(0x1eaaa0, "48 89 1d", STATES)
+# Connection scan override and the six-second cancel (analysis §23, results §39).
+# LE / IsConnectionScanOverriden (bool reader +0x48), then ConnectionScanInterval
+# and ConnectionScanWindow (integer reader +0x58), stored at +0x436 and +0x434.
+slot(0x9ed7f0, 0x58, 0x3101b4)
+cstring(0x634279, "48 8d 35", "IsConnectionScanOverriden")
+expect(0x6342a1, "ff 50 48")
+cstring(0x63432f, "48 8d 35", "ConnectionScanInterval")
+expect(0x634351, "ff 50 58")
+expect(0x634389, "66 44 89 a3 36 04 00 00")
+cstring(0x6343e8, "48 8d 35", "ConnectionScanWindow")
+expect(0x63440a, "ff 50 58")
+expect(0x634442, "66 44 89 a3 34 04 00 00")
+# On fast-timer expiry both branches cancel the pending connection through
+# 0x10063d02c: unchanged parameters reduce connection timing, changed ones
+# cancel for scan parameters. Parameter comparison is 0x1001d5e7e.
+target(0x65a20e, "e8", 0x1d5e7e)
+target(0x65a223, "0f 84", 0x65a3e3)
+target(0x1d5e82, "80 3d", 0xa588e0, trailing=1)
+check(image[0x1d5e88] == 1, "comparison requires a connection in progress")
+cstring(0x65a3bc, "48 8d 0d", "Reducing connection timing for current connections")
+target(0x65a3dc, "e8", 0x63d02c)
+cstring(0x65a41c, "48 8d 0d", "Cancelling connections due to connection scan params: window - 0x%x, interval - 0x%x")
+target(0x65a43c, "e8", 0x63d02c)
 print("OK")
