@@ -41,3 +41,5 @@ The packaged files matched the 0.3.1 files staged for the native trial.
 All eight edits applied. The speaker appeared in discovery. LE retries and an unexpected USB disconnect still occurred.
 
 Once discovery stopped, the saved connection carried audible A2DP audio at 44.1 kHz using SBC.
+
+Pointer movement and scrolling worked during playback. The Bluetooth switch in System Settings also worked in this trial.
