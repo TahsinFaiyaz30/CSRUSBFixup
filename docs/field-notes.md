@@ -77,3 +77,5 @@ Changing connection parameters did not prevent the next initiation from failing 
 Use a bounded sequence with no paired peer and confirm that the native stack has released the device first.
 
 Try a second group of commands after cancellation and preserve the original response codes.
+
+Waiting 9.9 seconds and trying twelve lighter commands did not restore initiation or scanning. Both returned Command Disallowed until Reset.
