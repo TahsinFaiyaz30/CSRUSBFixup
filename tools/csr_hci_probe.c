@@ -17,9 +17,17 @@
  *
  * Build:  clang -Wall -O2 -o csr_hci_probe csr_hci_probe.c \
  *             -framework IOKit -framework CoreFoundation
- * Usage:  ./csr_hci_probe [--vid 0x0a12] [--pid 0x0001] [--stop-on-silence] [--seq STEP,STEP,...]
+ * Usage:  ./csr_hci_probe [--vid 0x0a12] [--pid 0x0001] [--stop-on-silence]
+ *                         [--read-size N] [--seq STEP,STEP,...]
  *   STEP = <bmRequestType hex>:<command>[@<seconds to wait for the event>]
  *   command = reset | version | op<opcode hex>[-<parameter bytes hex>]
+ *   --read-size N: bytes requested per interrupt-IN read.  Default 0 = the
+ *       endpoint's max packet size (16 on this dongle), as Linux btusb reads;
+ *       events are reassembled from the packets.  272 reproduces bluetoothd,
+ *       which asks for mps rounded up past 256: such a read completes only on a
+ *       short packet, so an event that exactly fills its packets (e.g. a 16-byte
+ *       event) waits for a zero-length packet (ZLP) or for the next event.
+ *   Each step logs its reads as "usb: 16+16+6" ("Z" = zero-length packet).
  *   e.g.  --seq 20:reset,20:op0c2e,20:op0c2f-01@5,20:version
  *
  * WARNING: this clone never completes some commands it advertises (verified:
@@ -74,6 +82,29 @@ static void read_cb(void *refcon, IOReturn result, void *arg0) {
     CFRunLoopStop(CFRunLoopGetCurrent());
 }
 
+/* HCI event reassembly.  A read can return part of an event (one packet at a
+ * time) or several events (a read that collected a full-size packet and then
+ * the packets of the next event). */
+static UInt8 g_asm[1024];
+static UInt32 g_asm_len = 0;
+
+static void asm_append(const UInt8 *p, UInt32 n) {
+    if (g_asm_len + n > sizeof g_asm) g_asm_len = 0; /* cannot happen with sane events: resync */
+    memcpy(g_asm + g_asm_len, p, n);
+    g_asm_len += n;
+}
+
+static int asm_pop(UInt8 *out, UInt32 *outlen) {
+    if (g_asm_len < 2) return 0;
+    UInt32 need = 2u + g_asm[1];
+    if (g_asm_len < need) return 0;
+    memcpy(out, g_asm, need);
+    *outlen = need;
+    memmove(g_asm, g_asm + need, g_asm_len - need);
+    g_asm_len -= need;
+    return 1;
+}
+
 static long long get_num_prop(io_service_t s, const char *key) {
     CFStringRef k = CFStringCreateWithCString(NULL, key, kCFStringEncodingUTF8);
     CFTypeRef v = IORegistryEntryCreateCFProperty(s, k, NULL, 0);
@@ -123,12 +154,14 @@ int main(int argc, char **argv) {
     int vid = 0x0A12, pid = 0x0001;
     const char *seq = "21:reset,20:reset,21:version,20:version,21:reset,20:reset";
     int stop_on_silence = 0;
+    UInt32 read_size_opt = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--vid") && i + 1 < argc) vid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--pid") && i + 1 < argc) pid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--seq") && i + 1 < argc) seq = argv[++i];
         else if (!strcmp(argv[i], "--stop-on-silence")) stop_on_silence = 1;
-        else { fprintf(stderr, "usage: %s [--vid N] [--pid N] [--stop-on-silence] [--seq 21:reset,20:version,...]\n", argv[0]); return 2; }
+        else if (!strcmp(argv[i], "--read-size") && i + 1 < argc) read_size_opt = (UInt32)strtoul(argv[++i], NULL, 0);
+        else { fprintf(stderr, "usage: %s [--vid N] [--pid N] [--stop-on-silence] [--read-size N] [--seq 21:reset,20:version,...]\n", argv[0]); return 2; }
     }
 
     CFMutableDictionaryRef match = IOServiceMatching(kIOUSBDeviceClassName);
@@ -188,29 +221,36 @@ int main(int argc, char **argv) {
     if (kr) { printf("cannot open HCI interface (in use by bluetoothd/BTstack?) - aborting\n"); return 1; }
 
     UInt8 nep = 0, intr_pipe = 0;
+    UInt16 intr_mps = 0;
     (*intf)->GetNumEndpoints(intf, &nep);
     for (UInt8 p = 1; p <= nep; p++) {
         UInt8 dir, num, tt, interval; UInt16 mps;
         if ((*intf)->GetPipeProperties(intf, p, &dir, &num, &tt, &mps, &interval) == 0) {
             printf("  pipe %u: ep 0x%02X type %u mps %u\n", p, (dir == kUSBIn ? 0x80 : 0) | num, tt, mps);
-            if (dir == kUSBIn && tt == kUSBInterrupt && !intr_pipe) intr_pipe = p;
+            if (dir == kUSBIn && tt == kUSBInterrupt && !intr_pipe) { intr_pipe = p; intr_mps = mps; }
         }
     }
     if (!intr_pipe) { printf("no interrupt IN pipe\n"); return 1; }
+    UInt32 rsize = read_size_opt ? read_size_opt : intr_mps;
+    if (rsize == 0 || rsize > sizeof(((ReadCtx *)0)->buf)) rsize = sizeof(((ReadCtx *)0)->buf);
+    const int packet_reads = (intr_mps && rsize == intr_mps);
+    printf("interrupt-IN reads of %u byte(s)%s\n", (unsigned)rsize,
+           packet_reads ? " (one packet per read, as Linux btusb)" : (rsize == 272 ? " (as bluetoothd)" : ""));
 
     CFRunLoopSourceRef src = NULL;
     kr = (*intf)->CreateInterfaceAsyncEventSource(intf, &src);
     if (kr || !src) { printf("CreateInterfaceAsyncEventSource failed 0x%08x\n", kr); return 1; }
     CFRunLoopAddSource(CFRunLoopGetCurrent(), src, kCFRunLoopDefaultMode);
 
-    /* drain anything stale (e.g. a pending event) for 200 ms */
-    {
+    /* drain anything stale (e.g. a pending event); stop after 200 ms of silence */
+    for (int drained = 0; drained < 64; drained++) {
         ReadCtx c = {0};
-        (*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, sizeof c.buf, read_cb, &c);
+        (*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c);
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, true);
-        if (!c.done) { (*intf)->AbortPipe(intf, intr_pipe); CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, true); }
-        else { printf("stale event drained: "); print_event(c.buf, c.len); printf("\n"); }
+        if (!c.done) { (*intf)->AbortPipe(intf, intr_pipe); CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, true); break; }
+        printf("stale data drained: %u byte(s)\n", (unsigned)c.len);
     }
+    g_asm_len = 0;
 
     char *s = strdup(seq), *save = NULL;
     int step = 0, ok20 = 0, ok21 = 0, tot20 = 0, tot21 = 0;
@@ -244,18 +284,22 @@ int main(int argc, char **argv) {
 
         const UInt16 sent_op = (UInt16)(cmd[0] | (cmd[1] << 8));
         ReadCtx c = {0};
-        IOReturn rk = (*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, sizeof c.buf, read_cb, &c);
+        IOReturn rk = (*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c);
         IOUSBDevRequestTO r = {0};
         r.bmRequestType = (UInt8)rt; r.bRequest = 0; r.wValue = 0; r.wIndex = ifnum;
         r.wLength = cmdlen; r.pData = cmd; r.noDataTimeout = 1000; r.completionTimeout = 1000;
         IOReturn ck = (*dev)->DeviceRequestTO(dev, &r);
         printf("[%d] bmRequestType=0x%02X %-11s DeviceRequest -> 0x%08x %-45s", step, rt, what, ck, kr_name(ck));
         fflush(stdout);
-        /* Wait for the Command Complete / Command Status of THIS opcode; other
-         * events (e.g. LE advertising reports while scanning) are summarised
-         * without addresses and do not count as an answer. */
+        /* Collect interrupt-IN reads, reassemble events, and wait for the
+         * Command Complete / Command Status of THIS opcode.  Other events are
+         * summarised without addresses (LE advertising reports only counted)
+         * and do not count as an answer. */
         int matched = 0, others = 0, adv_reports = 0, read_pending = (rk == kIOReturnSuccess);
-        UInt8 status = 0xFF;
+        char usb_log[160] = "";
+        size_t ul = 0;
+        int nreads = 0;
+        UInt32 match_len = 0;
         CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + wait_s;
         if (rk != kIOReturnSuccess) printf(" | ReadPipeAsync failed 0x%08x", rk);
         while (read_pending) {
@@ -264,29 +308,62 @@ int main(int argc, char **argv) {
             if (!c.done) break;
             read_pending = 0;
             if (c.result != kIOReturnSuccess) { printf(" | read completed with 0x%08x %s", c.result, kr_name(c.result)); break; }
-            const UInt8 *e = c.buf;
-            int is_cc = (c.len >= 6 && e[0] == 0x0E && (UInt16)(e[3] | (e[4] << 8)) == sent_op);
-            int is_cs = (c.len >= 6 && e[0] == 0x0F && (UInt16)(e[4] | (e[5] << 8)) == sent_op);
-            if (is_cc || is_cs) {
-                matched = 1; status = is_cc ? e[5] : e[2];
-                printf(" | event: "); print_event(c.buf, c.len); describe_event(c.buf, c.len);
-                break;
+            if (nreads++ < 16 && ul < sizeof usb_log - 8)
+                ul += (size_t)(c.len ? snprintf(usb_log + ul, sizeof usb_log - ul, "%s%u", ul ? "+" : "", (unsigned)c.len)
+                                     : snprintf(usb_log + ul, sizeof usb_log - ul, "%sZ", ul ? "+" : ""));
+            asm_append(c.buf, c.len);
+            UInt8 e[300];
+            UInt32 n = 0;
+            while (asm_pop(e, &n)) {
+                int is_cc = (n >= 6 && e[0] == 0x0E && (UInt16)(e[3] | (e[4] << 8)) == sent_op);
+                int is_cs = (n >= 6 && e[0] == 0x0F && (UInt16)(e[4] | (e[5] << 8)) == sent_op);
+                if (!matched && (is_cc || is_cs)) {
+                    matched = 1; match_len = n;
+                    printf(" | event: "); print_event(e, n); describe_event(e, n);
+                } else if (n >= 3 && e[0] == 0x3E && e[2] == 0x02) {
+                    adv_reports++;
+                } else if (others < 4) {
+                    printf(" | other event 0x%02X len %u", e[0], (unsigned)n);
+                    if (n >= 6 && e[0] == 0x0E) printf(" (Command Complete 0x%04X)", e[3] | (e[4] << 8));
+                    if (n >= 6 && e[0] == 0x0F) printf(" (Command Status 0x%04X)", e[4] | (e[5] << 8));
+                    others++;
+                }
             }
-            if (c.len >= 3 && e[0] == 0x3E && e[2] == 0x02) adv_reports++;
-            else if (others < 4) { printf(" | other event 0x%02X len %u", e[0], (unsigned)c.len); others++; }
+            if (matched) break;
             if (CFAbsoluteTimeGetCurrent() >= deadline) break;
             memset(&c, 0, sizeof c);
-            read_pending = ((*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, sizeof c.buf, read_cb, &c) == kIOReturnSuccess);
+            read_pending = ((*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c) == kIOReturnSuccess);
+        }
+        /* With one-packet reads the end of an event that exactly fills its
+         * packets is visible: does the device send a zero-length packet? */
+        int zlp = -1;
+        if (matched && packet_reads && match_len % intr_mps == 0) {
+            memset(&c, 0, sizeof c);
+            read_pending = ((*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c) == kIOReturnSuccess);
+            if (read_pending) {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.15, true);
+                if (c.done) {
+                    read_pending = 0;
+                    if (c.result == kIOReturnSuccess && c.len == 0) zlp = 1;
+                    else { zlp = 0; if (c.result == kIOReturnSuccess) asm_append(c.buf, c.len); }
+                } else {
+                    zlp = 0;
+                }
+            }
         }
         if (read_pending && !c.done) {
             (*intf)->AbortPipe(intf, intr_pipe);
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.3, true);
+            if (c.done && c.len) printf(" | aborted read already held %u byte(s)", (unsigned)c.len);
         }
         if (adv_reports) printf(" | %d LE advertising report(s) (contents not shown)", adv_reports);
         if (!matched) printf(" | no Command Complete/Status for 0x%04X within %.1f s", sent_op, wait_s);
+        if (ul) printf(" | usb: %s", usb_log);
+        if (zlp == 1) printf(" | ZLP after the %u-byte event", (unsigned)match_len);
+        if (zlp == 0) printf(" | NO ZLP after the %u-byte event", (unsigned)match_len);
+        if (g_asm_len) printf(" | %u byte(s) of an incomplete event buffered", (unsigned)g_asm_len);
         printf("\n");
         int good = (ck == kIOReturnSuccess && matched);
-        (void)status;
         if (rt == 0x20) { tot20++; ok20 += good; } else if (rt == 0x21) { tot21++; ok21 += good; }
         if (stop_on_silence && !matched) {
             printf("STOPPED: no answer for step %d (%s). The controller may now ignore every command\n"

@@ -10,8 +10,9 @@
 //  All sites verified on /usr/sbin/bluetoothd from macOS 15.8.4 (24H326),
 //  x86_64 code directory hash (CDHash) 73fd548983cae80c90d23d27c632b03d342a0d53.
 //  x86_64 slice at fat offset 0x4000, so in-page offsets equal slice offsets.
-//  The three pages holding the sites (file pages 0xd1000, 0x13f000, 0x162000)
-//  were checked against Apple's signed page hashes in that code directory.
+//  The four pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
+//  0x162000) were checked against Apple's signed page hashes in that code
+//  directory.
 //  Note: a plain read() of bluetoothd can return bytes BlueToolFixup patched in
 //  the page cache (board-id, vendor/chipset checks), so a whole-file SHA-256 is
 //  not a stable identity; the CDHash and the signed page hashes are.
@@ -91,6 +92,41 @@ static const uint8_t kCtxGate0C2FSetter[] = {
 // supported-commands bitmap does not list a command.
 static const uint8_t kEditNotSupported[] = {0xB8, 0x74, 0x02, 0x00, 0x00};
 
+// Site 4: bm3_usb "start reads" routine (function 0x1000d0218), size of the HCI
+// event (interrupt-IN) read.  bluetoothd asks for the endpoint's max packet size
+// rounded up past 256 bytes (272 for this dongle's 16).  Such a read completes
+// only on a short packet, and this controller sends no zero-length packet after
+// an event that exactly fills its packets (verified: the 16-byte Read Local
+// Extended Features reply), so that event waits for the next one while
+// bluetoothd times out.  With the 11 marked bytes turned into NOPs, ecx keeps
+// the max packet size: one packet per read, as Linux btusb reads events.
+// bluetoothd's reassembler (0x1000d0817, partial event kept at device+0x98)
+// already joins events across reads and skips zero-length reads.
+// Context VM 0x1000d0221 .. 0x1000d0261, fat file offset 0xd4221.
+static const uint8_t kCtxEventReadSize[] = {
+	0x31, 0xF6,                                     // xor   esi, esi
+	0xE8, 0x3F, 0xC5, 0xFF, 0xFF,                   // call  0x1000cc767
+	0x85, 0xC0,                                     // test  eax, eax
+	0x0F, 0x85, 0x8B, 0x00, 0x00, 0x00,             // jne   0x1000d02bb
+	0x0F, 0xB7, 0x4B, 0x66,                         // movzx ecx, word [rbx+0x66] ; interrupt-IN max packet size
+	0x8D, 0x81, 0x00, 0x01, 0x00, 0x00,             // lea   eax, [rcx+0x100]
+	0x31, 0xD2,                                     // xor   edx, edx
+	0xF7, 0xF1,                                     // div   ecx
+	0xF7, 0xDA,                                     // neg   edx
+	0x8D, 0x04, 0x11,                               // lea   eax, [rcx+rdx]       <-- edit (+31), 11 bytes
+	0x05, 0x00, 0x01, 0x00, 0x00,                   // add   eax, 0x100
+	0x0F, 0xB7, 0xC8,                               // movzx ecx, ax              ; read size (272)
+	0x48, 0x89, 0xDF,                               // mov   rdi, rbx
+	0xBE, 0x04, 0x00, 0x00, 0x00,                   // mov   esi, 4               ; packet type: HCI event
+	0x31, 0xD2,                                     // xor   edx, edx
+	0xE8, 0x8B, 0xC6, 0xFF, 0xFF,                   // call  0x1000cc8e5          ; allocate the read (size ecx)
+	0x48, 0x85, 0xC0,                               // test  rax, rax
+	0x74, 0x49,                                     // je    fail
+	0x48, 0x89, 0xC7,                               // mov   rdi, rax
+};
+// nopl 0x0(%rax,%rax,1); nopw 0x0(%rax,%rax,1) - ecx keeps the max packet size.
+static const uint8_t kEditEventReadSize[] = {0x0F, 0x1F, 0x44, 0x00, 0x00, 0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00};
+
 struct PatchSite {
 	const char *id;
 	const char *what;
@@ -110,6 +146,8 @@ static const PatchSite kSites[] = {
 		0x13f547, kCtxGate0C2FChain, sizeof(kCtxGate0C2FChain), 25, kEditNotSupported, sizeof(kEditNotSupported), true},
 	{"gate-0c2f-setter", "skip Write Synchronous Flow Control Enable (0x0C2F) in its stand-alone setter",
 		0x162d6b, kCtxGate0C2FSetter, sizeof(kCtxGate0C2FSetter), 32, kEditNotSupported, sizeof(kEditNotSupported), true},
+	{"event-read-size", "bm3_usb HCI event reads of one max-size packet (272 -> 16 bytes here)",
+		0xd4221, kCtxEventReadSize, sizeof(kCtxEventReadSize), 31, kEditEventReadSize, sizeof(kEditEventReadSize), false},
 };
 
 static constexpr size_t kSiteCount = sizeof(kSites) / sizeof(kSites[0]);
@@ -121,13 +159,16 @@ static constexpr size_t inPage(uint64_t off) { return static_cast<size_t>(off & 
 // Layout checks: every context fits the replace buffer, lies inside one page,
 // and every edit lies inside its context.
 static_assert(sizeof(kCtxBmRequestType) <= kMaxContext && sizeof(kCtxGate0C2FChain) <= kMaxContext &&
-			  sizeof(kCtxGate0C2FSetter) <= kMaxContext, "context larger than kMaxContext");
+			  sizeof(kCtxGate0C2FSetter) <= kMaxContext && sizeof(kCtxEventReadSize) <= kMaxContext,
+			  "context larger than kMaxContext");
 static_assert(inPage(0xd1a44) + sizeof(kCtxBmRequestType) <= kCsPageSize, "site 1 crosses a page");
 static_assert(inPage(0x13f547) + sizeof(kCtxGate0C2FChain) <= kCsPageSize, "site 2 crosses a page");
 static_assert(inPage(0x162d6b) + sizeof(kCtxGate0C2FSetter) <= kCsPageSize, "site 3 crosses a page");
+static_assert(inPage(0xd4221) + sizeof(kCtxEventReadSize) <= kCsPageSize, "site 4 crosses a page");
 static_assert(14 + sizeof(kEditBmRequestType) <= sizeof(kCtxBmRequestType), "site 1 edit outside context");
 static_assert(25 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FChain), "site 2 edit outside context");
 static_assert(32 + sizeof(kEditNotSupported) <= sizeof(kCtxGate0C2FSetter), "site 3 edit outside context");
+static_assert(31 + sizeof(kEditEventReadSize) <= sizeof(kCtxEventReadSize), "site 4 edit outside context");
 
 // Compares the verified context outside the edit window.
 static inline bool contextMatches(const PatchSite &s, const uint8_t *p) {
