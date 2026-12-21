@@ -36,7 +36,9 @@
  * and then ignores everything, even HCI Reset, until it is power-cycled
  * (USB re-enumeration and suspend/resume do not recover it).
  *
- * Output hides Return Link Keys contents and the last 3 bytes of BD_ADDR.
+ * --radio is used with --replay by tools/replay_bluetoothd_init.sh for
+ * bounded passive discovery, Classic inquiry and non-connectable advertising.
+ * Only event counts and statuses are printed. No peer identity is recorded.
  */
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>
@@ -81,6 +83,25 @@ static void read_cb(void *refcon, IOReturn result, void *arg0) {
     c->len = (UInt32)(uintptr_t)arg0;
     c->done = 1;
     CFRunLoopStop(CFRunLoopGetCurrent());
+}
+
+// AbortPipe may complete asynchronously. Never recycle an outstanding
+// callback's stack buffer. The process exits if cancellation cannot drain.
+static void wait_read(ReadCtx *c, CFAbsoluteTime deadline) {
+    while (!c->done) {
+        double seconds = deadline - CFAbsoluteTimeGetCurrent();
+        if (seconds <= 0) break;
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, true);
+    }
+}
+
+static void cancel_read(IntfIf intf, UInt8 pipe, ReadCtx *c) {
+    (*intf)->AbortPipe(intf, pipe);
+    wait_read(c, CFAbsoluteTimeGetCurrent() + 1);
+    if (!c->done) {
+        fprintf(stderr, "STOPPED: interrupt read did not drain after abort\n");
+        exit(1);
+    }
 }
 
 /* HCI event reassembly.  A read can return part of an event (one packet at a
@@ -128,8 +149,8 @@ static void print_event(const UInt8 *e, UInt32 n) {
         return;
     }
     if (n >= 12 && e[0] == 0x0E && e[3] == 0x09 && e[4] == 0x10) {
-        for (UInt32 i = 0; i < 9; i++) printf("%02X ", e[i]);
-        printf("xx xx xx ");
+        hexdump(e, 6);
+        printf("(address redacted) ");
         return;
     }
     hexdump(e, n);
@@ -151,21 +172,41 @@ static void describe_event(const UInt8 *e, UInt32 n) {
     }
 }
 
+// EIR and LE advertising data use the same length/type/value fields.
+// Test a requested label in memory only. Never print names or addresses.
+static int name_matches(const UInt8 *p, size_t n, const char *prefix) {
+    if (!prefix || !*prefix) return 0;
+    const size_t length = strlen(prefix);
+    while (n && p[0] && p[0] < n) {
+        size_t field = p[0];
+        if ((p[1] == 0x08 || p[1] == 0x09) && field - 1 >= length &&
+            !strncasecmp((const char *)p + 2, prefix, length)) return 1;
+        p += field + 1;
+        n -= field + 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     int vid = 0x0A12, pid = 0x0001;
     const char *seq = "21:reset,20:reset,21:version,20:version,21:reset,20:reset";
-    int stop_on_silence = 0, replay = 0, failed = 0;
+    int stop_on_silence = 0, replay = 0, failed = 0, radio = 0;
+    unsigned le_reports = 0, inquiry_results = 0, le_matches = 0, classic_matches = 0;
+    const char *prefix = getenv("CSRUSB_NAME_PREFIX");
+    int inquiry_done = -1, capture_error = 0;
     UInt32 read_size_opt = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--vid") && i + 1 < argc) vid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--pid") && i + 1 < argc) pid = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--seq") && i + 1 < argc) seq = argv[++i];
+        else if (!strcmp(argv[i], "--radio")) radio = 1;
         else if (!strcmp(argv[i], "--replay")) replay = stop_on_silence = 1;
         else if (!strcmp(argv[i], "--stop-on-silence")) stop_on_silence = 1;
         else if (!strcmp(argv[i], "--read-size") && i + 1 < argc) read_size_opt = (UInt32)strtoul(argv[++i], NULL, 0);
         else { fprintf(stderr, "usage: %s [--vid N] [--pid N] [--stop-on-silence] [--read-size N] [--seq 21:reset,20:version,...]\n", argv[0]); return 2; }
     }
 
+    if (radio && !replay) return 2;
     CFMutableDictionaryRef match = IOServiceMatching(kIOUSBDeviceClassName);
     CFNumberRef nv = CFNumberCreate(NULL, kCFNumberIntType, &vid);
     CFNumberRef np = CFNumberCreate(NULL, kCFNumberIntType, &pid);
@@ -263,9 +304,10 @@ int main(int argc, char **argv) {
     /* drain anything stale (e.g. a pending event); stop after 200 ms of silence */
     for (int drained = 0; drained < 64; drained++) {
         ReadCtx c = {0};
-        (*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c);
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, true);
-        if (!c.done) { (*intf)->AbortPipe(intf, intr_pipe); CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, true); break; }
+        if ((*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c)) return 1;
+        wait_read(&c, CFAbsoluteTimeGetCurrent() + 0.2);
+        if (!c.done) { cancel_read(intf, intr_pipe, &c); break; }
+        if (c.result != kIOReturnSuccess || drained == 63) return 1;
         printf("stale data drained: %u byte(s)\n", (unsigned)c.len);
     }
     g_asm_len = 0;
@@ -282,6 +324,14 @@ int main(int argc, char **argv) {
         UInt16 cmdlen = 3;
         if (!strcmp(what, "reset")) { cmd[0] = 0x03; cmd[1] = 0x0C; cmd[2] = 0; }
         else if (!strcmp(what, "version")) { cmd[0] = 0x01; cmd[1] = 0x10; cmd[2] = 0; }
+        else if (radio && !strcmp(what, "private")) {
+            // Fresh non-resolvable private address. Keep it out of the log.
+            cmd[0] = 0x05; cmd[1] = 0x20; cmd[2] = 6;
+            arc4random_buf(cmd + 3, 6);
+            cmd[8] &= 0x3F;
+            cmd[3] = (cmd[3] & 0xFC) | 1;  // at least one zero and one one
+            cmdlen = 9;
+        }
         else if (!strncmp(what, "op", 2)) {
             char *end = NULL;
             unsigned long op = strtoul(what + 2, &end, 16);
@@ -302,7 +352,7 @@ int main(int argc, char **argv) {
 
         const UInt16 sent_op = (UInt16)(cmd[0] | (cmd[1] << 8));
         if (replay && (rt != 0x20 || sent_op == 0x0C2E || sent_op == 0x0C2F ||
-                       sent_op == 0x0C31 || sent_op == 0x0C2A)) {
+                       sent_op == 0x0C31 || sent_op == 0x0C2A || sent_op == 0x0C5B || sent_op == 0x0C0D || sent_op == 0x200E)) {
             printf("STOPPED: unsafe replay step %d (%s), no command sent\n", step, what);
             failed = 1;
             break;
@@ -331,12 +381,14 @@ int main(int argc, char **argv) {
         UInt32 match_len = 0;
         CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + wait_s;
         int expected_complete = 0;
+        const int scan = radio && sent_op == 0x200C && cmdlen == 5 && cmd[3] == 1;
+        const int inquiry = radio && sent_op == 0x0401;
+        int collecting = 0;
         while (read_pending) {
-            double remaining = deadline - CFAbsoluteTimeGetCurrent();
-            if (!c.done && remaining > 0) CFRunLoopRunInMode(kCFRunLoopDefaultMode, remaining, true);
+            wait_read(&c, deadline);
             if (!c.done) break;
             read_pending = 0;
-            if (c.result != kIOReturnSuccess) { printf(" | read completed with 0x%08x %s", c.result, kr_name(c.result)); break; }
+            if (c.result != kIOReturnSuccess || c.len > rsize) { capture_error = 1; printf(" | read completed with 0x%08x %s", c.result, kr_name(c.result)); break; }
             if (nreads++ < 16 && ul < sizeof usb_log - 8)
                 ul += (size_t)(c.len ? snprintf(usb_log + ul, sizeof usb_log - ul, "%s%u", ul ? "+" : "", (unsigned)c.len)
                                      : snprintf(usb_log + ul, sizeof usb_log - ul, "%sZ", ul ? "+" : ""));
@@ -348,12 +400,42 @@ int main(int argc, char **argv) {
                 int is_cs = (n >= 6 && e[0] == 0x0F && (UInt16)(e[4] | (e[5] << 8)) == sent_op);
                 if (!matched && (is_cc || is_cs)) {
                     matched = 1; match_len = n;
-                    // LE Create Connection Cancel with no pending initiation
-                    // should return Command Disallowed. No other error is expected.
-                    expected_complete = is_cc && e[5] == (sent_op == 0x200E ? 0x0C : 0x00);
+                    // 0x0C2C really returns Unknown HCI Command. The static
+                    // settings and restore callbacks tolerate it (analysis §3d).
+                    expected_complete = is_cc && (e[5] == 0x00
+                        || (sent_op == 0x0C2C && e[5] == 0x01));
+                    if (inquiry) expected_complete = is_cs && e[2] == 0;
+                    if ((scan || inquiry) && expected_complete && ck == kIOReturnSuccess) {
+                        collecting = 1;
+                        deadline = CFAbsoluteTimeGetCurrent() + (scan ? 10.0 : 9.0);
+                    }
+                    if (replay && expected_complete && is_cc && e[5]) printf(" [expected nonzero status]");
                     printf(" | event: "); print_event(e, n); describe_event(e, n);
-                } else if (n >= 3 && e[0] == 0x3E && e[2] == 0x02) {
-                    adv_reports++;
+                } else if (n >= 4 && e[0] == 0x3E && e[2] == 0x02) {
+                    size_t start = 4;
+                    for (unsigned i = 0; i < e[3]; i++) {
+                        if (start + 10 > n || start + 10 + e[start + 8] > n) {
+                            capture_error = 1;
+                            break;
+                        }
+                        size_t len = e[start + 8];
+                        le_matches += name_matches(e + start + 9, len, prefix);
+                        start += 10 + len;
+                        adv_reports++;
+                        le_reports++;
+                    }
+                    if (start != n) capture_error = 1;
+                } else if (inquiry && n >= 3 && (e[0] == 0x02 || e[0] == 0x22 || e[0] == 0x2F)) {
+                    // Extended Inquiry Result has one 240-byte EIR at offset 17.
+                    if (e[0] == 0x2F) {
+                        if (n != 257 || e[2] != 1) { capture_error = 1; continue; }
+                        classic_matches += name_matches(e + 17, n - 17, prefix);
+                    } else if (n != 3u + 14u * e[2]) { capture_error = 1; continue; }
+                    inquiry_results += e[2];
+                } else if (inquiry && n == 3 && e[0] == 0x01) {
+                    inquiry_done = e[2];
+                    collecting = 0;
+                    printf(" | Inquiry Complete status 0x%02X", e[2]);
                 } else if (others < 4) {
                     printf(" | other event 0x%02X len %u", e[0], (unsigned)n);
                     if (n >= 6 && e[0] == 0x0E) printf(" (Command Complete 0x%04X)", e[3] | (e[4] << 8));
@@ -361,10 +443,11 @@ int main(int argc, char **argv) {
                     others++;
                 }
             }
-            if (matched) break;
+            if (matched && !collecting) break;
             if (CFAbsoluteTimeGetCurrent() >= deadline) break;
             memset(&c, 0, sizeof c);
             read_pending = ((*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c) == kIOReturnSuccess);
+            if (!read_pending) capture_error = 1;
         }
         /* With one-packet reads the end of an event that exactly fills its
          * packets is visible: does the device send a zero-length packet? */
@@ -373,7 +456,7 @@ int main(int argc, char **argv) {
             memset(&c, 0, sizeof c);
             read_pending = ((*intf)->ReadPipeAsync(intf, intr_pipe, c.buf, rsize, read_cb, &c) == kIOReturnSuccess);
             if (read_pending) {
-                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.15, true);
+                wait_read(&c, CFAbsoluteTimeGetCurrent() + 0.15);
                 if (c.done) {
                     read_pending = 0;
                     if (c.result == kIOReturnSuccess && c.len == 0) zlp = 1;
@@ -384,8 +467,7 @@ int main(int argc, char **argv) {
             }
         }
         if (read_pending && !c.done) {
-            (*intf)->AbortPipe(intf, intr_pipe);
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.3, true);
+            cancel_read(intf, intr_pipe, &c);
             if (c.done && c.len) printf(" | aborted read already held %u byte(s)", (unsigned)c.len);
         }
         if (adv_reports) printf(" | %d LE advertising report(s) (contents not shown)", adv_reports);
@@ -396,6 +478,11 @@ int main(int argc, char **argv) {
         if (g_asm_len) printf(" | %u byte(s) of an incomplete event buffered", (unsigned)g_asm_len);
         printf("\n");
         int good = (ck == kIOReturnSuccess && matched && (!replay || expected_complete));
+        if (inquiry && inquiry_done != 0) good = 0;
+        if (radio && good && sent_op == 0x200A && cmdlen == 4 && cmd[3] == 1) {
+            fflush(stdout);
+            sleep(2);
+        }
         if (rt == 0x20) { tot20++; ok20 += good; } else if (rt == 0x21) { tot21++; ok21 += good; }
         if (stop_on_silence && !good) {
             failed = 1;
@@ -410,12 +497,20 @@ int main(int argc, char **argv) {
         usleep(100000);
     }
     free(s);
-    printf("SUMMARY: bmRequestType 0x21 succeeded %d/%d, 0x20 succeeded %d/%d\n", ok21, tot21, ok20, tot20);
+    if (radio) {
+        if (prefix && *prefix) printf("Local name prefix matches: %u LE, %u Classic (reports, not unique devices)\n",
+                                       le_matches, classic_matches);
+        printf("RADIO: %u LE reports, %u Classic results, inquiry status %d, read error %d\n",
+               le_reports, inquiry_results, inquiry_done, capture_error);
+    }
+    if (replay) printf("SUMMARY: replay completions accepted %d/%d\n", ok20, tot20);
+    else printf("SUMMARY: bmRequestType 0x21 answered %d/%d, 0x20 answered %d/%d\n", ok21, tot21, ok20, tot20);
 
     CFRunLoopRemoveSource(CFRunLoopGetCurrent(), src, kCFRunLoopDefaultMode);
+    CFRelease(src);
     (*intf)->USBInterfaceClose(intf);
     (*intf)->Release(intf);
     (*dev)->USBDeviceClose(dev);
     (*dev)->Release(dev);
-    return (failed || step == 0) ? 1 : 0;
+    return (failed || capture_error || step == 0) ? 1 : 0;
 }

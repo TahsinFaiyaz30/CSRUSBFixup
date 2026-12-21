@@ -15,3 +15,5 @@ Use the existing unsupported-command continuation so the setup chain can advance
 The first 22 steps completed with 0x0C31 gated. Write Num Broadcast Retransmissions left the controller unresponsive.
 
 Both callers already know how to handle the unsupported status.
+
+The controller answered 42 commands, including the 0x0C2C error that macOS tolerates. Both LE and Classic discovery worked in the replay.
