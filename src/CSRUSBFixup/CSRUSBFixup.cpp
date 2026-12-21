@@ -50,6 +50,14 @@
 //  Write Num Broadcast Retransmissions (0x0C2A) also wedges this clone.
 //  Both configuration and parameter restore continue on sender status 0x274.
 //
+//  Problem 5 - LE initiation after a cancel (verified on hardware)
+//  ---------------------------------------------------------------
+//  After any successful LE Create Connection Cancel (0x200E) the clone
+//  refuses LE Create Connection and LE Set Scan Enable with Command
+//  Disallowed until HCI Reset. bluetoothd cancels a pending auto-connection
+//  when its six-second fast connection scan timer changes the scan timing,
+//  reissues it, gets 11 refusals and restarts with reason 654.
+//
 //  Fix
 //  ---
 //  In memory, when the containing code page of /usr/sbin/bluetoothd is
@@ -77,14 +85,19 @@
 //    * gate-0c63-capability: the native init step attempts Page 2 on
 //      HCI 0x0C even when unsupported. Missing bit 22:2 now takes an
 //      existing advance path. Advertised commands still reach the sender.
+//    * le-keep-reduce,   : the two calls of the cancel routine in the scan
+//      le-keep-scan-params timing update become NOPs. The pending connection
+//                          keeps its running parameters until it completes.
+//                          Other cancel callers are unchanged.
 //  Nothing on disk is modified; removing the boot argument or the kext reverts
 //  the plugin changes on the next boot.
 //
 //  Safety rules implemented here
 //  -----------------------------
 //  * Opt-in only: does nothing unless boot-arg -btlfxcsrusb is present.
-//    -csrusbnogate keeps only the transport fixes; -csrusboff disables the
-//    plugin entirely (Lilu standard).
+//    -csrusbnogate keeps only the transport fixes; -csrusbnolekeep disables
+//    only the LE pending-connection sites; -csrusboff disables the plugin
+//    entirely (Lilu standard).
 //  * Only Darwin 24 (macOS 15 Sequoia) (Lilu min/max kernel).
 //  * Every patch is pinned to its verified location: the exact fat-file page
 //    and in-page offset inside /usr/sbin/bluetoothd from macOS 15.8.4 (24H326).
@@ -94,8 +107,9 @@
 //    executable validation, and the signed page digest after accounting for
 //    known in-memory edits. A missing context or validation is ignored.
 //  * Only the bytes listed as "edit" are written (1 to 25 bytes per site).
-//  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31, 0x0C2A, 0x0C63) and keeps
-//    the transport fixes (bmRequestType, event read size).
+//  * -csrusbnogate disables the HCI command gates (0x0C2F, 0x0C31, 0x0C2A, 0x0C63)
+//    and the LE pending-connection sites, and keeps the transport fixes
+//    (bmRequestType, event read size).
 //
 
 // Include the SDK declarations before Lilu redeclares version_major/minor.
@@ -149,6 +163,7 @@ static SiteState gState[kSiteCount] {};
 static bool gKernelMatches {false};
 static bool gEnabled {false};
 static bool gGatesEnabled {false};
+static bool gLeKeepEnabled {false};
 static bool gRouted {false};
 static mach_vm_address_t orgCsValidatePage {};
 static volatile SInt32 gLogBudget {48};
@@ -161,6 +176,7 @@ static void publishStatus(thread_call_param_t, thread_call_param_t) {
 	self->setProperty("csrusb-kernel-match", gKernelMatches);
 	self->setProperty("csrusb-enabled", gEnabled);
 	self->setProperty("csrusb-gates-enabled", gGatesEnabled);
+	self->setProperty("csrusb-lekeep-enabled", gLeKeepEnabled);
 	self->setProperty("csrusb-routed", gRouted);
 	char key[64];
 	for (size_t i = 0; i < kSiteCount; i++) {
@@ -295,15 +311,22 @@ static void pluginStart() {
 	}
 	gEnabled = requested;
 	gGatesEnabled = gEnabled && !checkKernelArgument("-csrusbnogate");
-	SYSLOG(MODULE_SHORT, "CSRUSBFixup %s, kernel %d.%d, %s%s", xStringify(MODULE_VERSION),
+	gLeKeepEnabled = gGatesEnabled && !checkKernelArgument("-csrusbnolekeep");
+	SYSLOG(MODULE_SHORT, "CSRUSBFixup %s, kernel %d.%d, %s%s%s", xStringify(MODULE_VERSION),
 		   static_cast<int>(getKernelVersion()), static_cast<int>(getKernelMinorVersion()),
 		   gEnabled ? "enabled by -btlfxcsrusb" : "inactive (add -btlfxcsrusb to enable)",
-		   gEnabled ? (gGatesEnabled ? ", HCI command gates on" : ", HCI command gates off (-csrusbnogate)") : "");
+		   gEnabled ? (gGatesEnabled ? ", HCI command gates on" : ", HCI command gates off (-csrusbnogate)") : "",
+		   gGatesEnabled ? (gLeKeepEnabled ? ", LE pending connections kept" : ", LE pending-connection sites off (-csrusbnolekeep)") : "");
 	if (!gEnabled)
 		return;
 
-	for (size_t i = 0; i < kSiteCount; i++)
-		gState[i].active = !kSites[i].gate || gGatesEnabled;
+	for (size_t i = 0; i < kSiteCount; i++) {
+		switch (kSites[i].group) {
+			case Group::Transport: gState[i].active = true; break;
+			case Group::Gate:      gState[i].active = gGatesEnabled; break;
+			case Group::LeKeep:    gState[i].active = gLeKeepEnabled; break;
+		}
+	}
 
 	gStatusCall = thread_call_allocate(publishStatus, nullptr);
 

@@ -73,6 +73,22 @@ class ReliabilityTest(unittest.TestCase):
                 data = snapshot().replace(old, new, 1) + "\n## Kernel log\n" + snapshot()
                 self.assertFalse(report.snapshot_info(data)["trial_observed"])
 
+    def test_le_keep_release(self):
+        lekeep = "\n".join(f'"csrusb-{site}-{key}" = {value}' for site in report.LE_KEEP
+                           for key, value in (("active", "Yes"), ("patched", 1), ("refused", 0), ("foreign", 0)))
+        base = snapshot().replace("(0.3.1)", "(0.3.2)")
+        # 0.3.2 needs its own sites and switches; 0.3.1 never does.
+        self.assertFalse(report.snapshot_info(base)["trial_observed"])
+        good = base + "\n-csrusbnolekeep absent\n\"csrusb-lekeep-enabled\" = Yes\n" + lekeep
+        self.assertTrue(report.snapshot_info(good)["trial_observed"])
+        for old, new in (("-csrusbnolekeep absent", "-csrusbnolekeep present"),
+                         ('"csrusb-lekeep-enabled" = Yes', '"csrusb-lekeep-enabled" = No'),
+                         ('"csrusb-le-keep-reduce-patched" = 1', '"csrusb-le-keep-reduce-patched" = 0'),
+                         ('"csrusb-le-keep-scan-params-refused" = 0', '"csrusb-le-keep-scan-params-refused" = 1')):
+            with self.subTest(field=old):
+                self.assertFalse(report.snapshot_info(good.replace(old, new, 1))["trial_observed"])
+        self.assertTrue(report.snapshot_info(snapshot() + "\n-csrusbnolekeep present")["trial_observed"])
+
     def test_disconnected_accessory_is_not_controller_loss(self):
         info = report.snapshot_info(snapshot().replace("mouse listed", "mouse unlisted")
                                     .replace("devices 2", "devices 1"))

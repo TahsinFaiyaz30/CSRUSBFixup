@@ -10,9 +10,9 @@
 //  All sites verified on /usr/sbin/bluetoothd from macOS 15.8.4 (24H326),
 //  x86_64 code directory hash (CDHash) 73fd548983cae80c90d23d27c632b03d342a0d53.
 //  x86_64 slice at fat offset 0x4000, so in-page offsets equal slice offsets.
-//  The six pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
-//  0x148000, 0x149000, 0x162000) were checked against Apple's signed page hashes in that
-//  code directory.
+//  The seven pages holding the sites (file pages 0xd1000, 0xd4000, 0x13f000,
+//  0x148000, 0x149000, 0x162000, 0x65e000) were checked against Apple's signed
+//  page hashes in that code directory.
 //  Note: a plain read() of bluetoothd can return bytes BlueToolFixup patched in
 //  the page cache (board-id, vendor/chipset checks), so a whole-file SHA-256 is
 //  not a stable identity; the CDHash and the signed page hashes are.
@@ -224,6 +224,60 @@ static const uint8_t kEditEventMaskPage2[] = {
 }; // Existing jz at 0x100144bd2 selects the unmodified send path.
 static_assert(sizeof(kEditEventMaskPage2) == 25, "Page 2 guard length");
 
+// Sites 9 and 10: keep a pending LE auto-connection when the connection scan
+// timing changes. Function 0x10065991a ("checkIfFastConnectionScanIsRequired",
+// run by the six-second fast connection scan timer and by state changes)
+// calls the cancel routine 0x10063d02c(manager, 0) in two places: when the
+// new scan window/interval differ from the running ones, and when the fast
+// timer is stopped with the timing unchanged. bluetoothd then expects to
+// reissue LE Create Connection after the cancel completes. This clone
+// refuses LE Create Connection and LE Set Scan Enable after any successful
+// LE Create Connection Cancel until HCI Reset (test-results sections 38-40,
+// docs/bluetoothd-analysis.md section 23), so the reissue fails 11 times and
+// bluetoothd restarts with reason 654, which also drops Classic links. In the
+// system log these two calls issued 131 of the 133 cancels.
+// The edit replaces each call with a 5-byte NOP. Neither path uses the
+// call's result. The connection state stays Connecting and the controller
+// keeps initiating with the running parameters until the device connects.
+// Nothing is sent and no event is fabricated. Every other cancel caller
+// (device list changes, address changes, stack stop) is unchanged.
+// Context VM 0x10065a3bc .. 0x10065a3ea, fat file offset 0x65e3bc.
+static const uint8_t kCtxLeKeepReduce[] = {
+	0x48, 0x8D, 0x0D, 0x8D, 0xF0, 0x32, 0x00,       // lea   rcx, [rip+0x32f08d]  ; "Reducing connection timing for current connections"
+	0x4C, 0x89, 0xF6,                               // mov   rsi, r14
+	0x31, 0xD2,                                     // xor   edx, edx
+	0x41, 0xB9, 0x02, 0x00, 0x00, 0x00,             // mov   r9d, 2
+	0xE8, 0x93, 0xAB, 0x18, 0x00,                   // call  __os_log_impl
+	0x48, 0x8B, 0xBD, 0x60, 0xFE, 0xFF, 0xFF,       // mov   rdi, [rbp-0x1a0]     ; connection manager
+	0x31, 0xF6,                                     // xor   esi, esi
+	0xE8, 0x4B, 0x2C, 0xFE, 0xFF,                   // call  0x10063d02c          ; cancel pending connections <-- edit (+32)
+	0xEB, 0x6A,                                     // jmp   0x10065a44d          ; function tail
+	0x48, 0x8D, 0x05, 0x26, 0x07, 0x41, 0x00,       // lea   rax, [rip+0x410726]
+};
+// Context VM 0x10065a41c .. 0x10065a44d, fat file offset 0x65e41c.
+static const uint8_t kCtxLeKeepScanParams[] = {
+	0x48, 0x8D, 0x0D, 0x8D, 0xEF, 0x32, 0x00,       // lea   rcx, [rip+0x32ef8d]  ; "Cancelling connections due to connection scan params: ..."
+	0x4C, 0x89, 0xE6,                               // mov   rsi, r12
+	0x31, 0xD2,                                     // xor   edx, edx
+	0x41, 0xB9, 0x0E, 0x00, 0x00, 0x00,             // mov   r9d, 0xe
+	0xE8, 0x33, 0xAB, 0x18, 0x00,                   // call  __os_log_impl
+	0x48, 0x8B, 0xBD, 0x60, 0xFE, 0xFF, 0xFF,       // mov   rdi, [rbp-0x1a0]     ; connection manager
+	0x31, 0xF6,                                     // xor   esi, esi
+	0xE8, 0xEB, 0x2B, 0xFE, 0xFF,                   // call  0x10063d02c          ; cancel pending connections <-- edit (+32)
+	0x48, 0x8D, 0xBD, 0x6F, 0xFE, 0xFF, 0xFF,       // lea   rdi, [rbp-0x191]
+	0xE8, 0xAD, 0x50, 0xC2, 0xFF,                   // call  0x10027f4fa          ; same as the unchanged path
+};
+// nopl 0x0(%rax,%rax,1)
+static const uint8_t kEditSkipCall[] = {0x0F, 0x1F, 0x44, 0x00, 0x00};
+
+// Transport sites are always active. -csrusbnogate disables both command
+// groups; -csrusbnolekeep disables only the LE pending-connection group.
+enum class Group : uint8_t {
+	Transport,  // USB transport fixes
+	Gate,       // initialization commands this clone advertises but does not answer
+	LeKeep,     // keep a pending LE connection instead of cancelling it
+};
+
 struct PatchSite {
 	const char *id;
 	const char *what;
@@ -233,26 +287,30 @@ struct PatchSite {
 	size_t editOffset;          // first byte written, relative to the context
 	const uint8_t *edit;        // bytes written
 	size_t editSize;
-	bool gate;                  // HCI command gate (disabled by -csrusbnogate)
+	Group group;
 };
 
 static constexpr PatchSite kSites[] = {
 	{"hci-bmrequesttype", "bm3_usb HCI command bmRequestType 0x21 -> 0x20",
-		0xd1a44, kCtxBmRequestType, sizeof(kCtxBmRequestType), 14, kEditBmRequestType, sizeof(kEditBmRequestType), false},
+		0xd1a44, kCtxBmRequestType, sizeof(kCtxBmRequestType), 14, kEditBmRequestType, sizeof(kEditBmRequestType), Group::Transport},
 	{"gate-0c2f-chain", "skip Write Synchronous Flow Control Enable (0x0C2F) in the configuration chain",
-		0x13f547, kCtxGate0C2FChain, sizeof(kCtxGate0C2FChain), 25, kEditNotSupported, sizeof(kEditNotSupported), true},
+		0x13f547, kCtxGate0C2FChain, sizeof(kCtxGate0C2FChain), 25, kEditNotSupported, sizeof(kEditNotSupported), Group::Gate},
 	{"gate-0c2f-setter", "skip Write Synchronous Flow Control Enable (0x0C2F) in its stand-alone setter",
-		0x162d6b, kCtxGate0C2FSetter, sizeof(kCtxGate0C2FSetter), 32, kEditNotSupported, sizeof(kEditNotSupported), true},
+		0x162d6b, kCtxGate0C2FSetter, sizeof(kCtxGate0C2FSetter), 32, kEditNotSupported, sizeof(kEditNotSupported), Group::Gate},
 	{"event-read-size", "bm3_usb HCI event reads of one max-size packet (272 -> 16 bytes here)",
-		0xd4221, kCtxEventReadSize, sizeof(kCtxEventReadSize), 31, kEditEventReadSize, sizeof(kEditEventReadSize), false},
+		0xd4221, kCtxEventReadSize, sizeof(kCtxEventReadSize), 31, kEditEventReadSize, sizeof(kEditEventReadSize), Group::Transport},
 	{"gate-0c31-init", "skip Set Controller To Host Flow Control (0x0C31) at init via its own \"unsupported (ignoring)\" callback",
-		0x14954f, kCtxGate0C31Init, sizeof(kCtxGate0C31Init), 24, kEditGate0C31Init, sizeof(kEditGate0C31Init), true},
+		0x14954f, kCtxGate0C31Init, sizeof(kCtxGate0C31Init), 24, kEditGate0C31Init, sizeof(kEditGate0C31Init), Group::Gate},
 	{"gate-0c2a-chain", "skip Write Num Broadcast Retransmissions (0x0C2A) during chain",
-		0x13f140, kCtxGate0C2AChain, sizeof(kCtxGate0C2AChain), 36, kEditNotSupported, sizeof(kEditNotSupported), true},
+		0x13f140, kCtxGate0C2AChain, sizeof(kCtxGate0C2AChain), 36, kEditNotSupported, sizeof(kEditNotSupported), Group::Gate},
 	{"gate-0c2a-restore", "skip Write Num Broadcast Retransmissions (0x0C2A) during restore",
-		0x162c43, kCtxGate0C2ARestore, sizeof(kCtxGate0C2ARestore), 32, kEditNotSupported, sizeof(kEditNotSupported), true},
+		0x162c43, kCtxGate0C2ARestore, sizeof(kCtxGate0C2ARestore), 32, kEditNotSupported, sizeof(kEditNotSupported), Group::Gate},
 	{"gate-0c63-capability", "require advertised Set Event Mask Page 2 (0x0C63) before setup",
-		0x148b93, kCtxEventMaskPage2, sizeof(kCtxEventMaskPage2), 38, kEditEventMaskPage2, sizeof(kEditEventMaskPage2), true},
+		0x148b93, kCtxEventMaskPage2, sizeof(kCtxEventMaskPage2), 38, kEditEventMaskPage2, sizeof(kEditEventMaskPage2), Group::Gate},
+	{"le-keep-reduce", "keep the pending LE connection when the fast connection scan timer stops (no 0x200E)",
+		0x65e3bc, kCtxLeKeepReduce, sizeof(kCtxLeKeepReduce), 32, kEditSkipCall, sizeof(kEditSkipCall), Group::LeKeep},
+	{"le-keep-scan-params", "keep the pending LE connection when the connection scan timing changes (no 0x200E)",
+		0x65e41c, kCtxLeKeepScanParams, sizeof(kCtxLeKeepScanParams), 32, kEditSkipCall, sizeof(kEditSkipCall), Group::LeKeep},
 };
 
 static constexpr size_t kSiteCount = sizeof(kSites) / sizeof(kSites[0]);

@@ -18,6 +18,7 @@ SITES = {
     "hci-bmrequesttype", "event-read-size", "gate-0c2f-chain", "gate-0c2f-setter",
     "gate-0c31-init", "gate-0c2a-chain", "gate-0c2a-restore", "gate-0c63-capability",
 }
+LE_KEEP = {"le-keep-reduce", "le-keep-scan-params"}
 TERMS = {
     "Stack initialization complete": "stack_initialized",
     "Bluetooth error - restarting": "restart_request",
@@ -60,14 +61,18 @@ def snapshot_info(text):
     clients = field(r"USB host devices 1, bluetoothd interface clients (\d+)$")
     power = field(r"state attrib_(on|off)$")
     counters = dict(re.findall(r'"csrusb-([a-z0-9-]+)" = (\d+)', header))
+    # 0.3.2 adds the LE pending-connection sites. They must be active and
+    # applied like the others, and their switches must say so.
+    sites = SITES | LE_KEEP if version == "0.3.2" else SITES
     verified = all(f'"csrusb-{site}-active" = Yes' in header and
                    int(counters.get(site + "-patched", 0)) > 0 and
                    all(counters.get(site + "-" + key) == "0" for key in ("refused", "foreign"))
-                   for site in SITES)
+                   for site in sites)
     flags = all(line in header for line in (
         '"csrusb-routed" = Yes', '"csrusb-kernel-match" = Yes',
         '"csrusb-enabled" = Yes', '"csrusb-gates-enabled" = Yes', '-btlfxcsrusb present',
-        '-csrusboff absent', '-csrusbnogate absent', '-liluoff absent', '-btlfxoff absent'))
+        '-csrusboff absent', '-csrusbnogate absent', '-liluoff absent', '-btlfxoff absent') +
+        (('"csrusb-lekeep-enabled" = Yes', '-csrusbnolekeep absent') if version == "0.3.2" else ()))
     active = (power == "on" and field("chipset (THIRD_PARTY_DONGLE)$") and
               field("address (present)$") and field("transport (USB)$") and
               field(r"bluetoothExternalDongleFailed\s+(%00)$") and clients == "2" and
@@ -78,7 +83,7 @@ def snapshot_info(text):
                 clients=clients, power=power, devices=field(r"connected devices (\d+)$"),
                 speaker=field(r"trial speaker (listed|unlisted)$"),
                 mouse=field(r"trial mouse (listed|unlisted)$"),
-                trial_observed=bool(active and hardware and port and version == "0.3.1"
+                trial_observed=bool(active and hardware and port and version in ("0.3.1", "0.3.2")
                                     and verified and flags))
 
 
