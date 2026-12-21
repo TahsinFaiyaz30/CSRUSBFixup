@@ -43,3 +43,5 @@ All eight edits applied. The speaker appeared in discovery. LE retries and an un
 Once discovery stopped, the saved connection carried audible A2DP audio at 44.1 kHz using SBC.
 
 Pointer movement and scrolling worked during playback. The Bluetooth switch in System Settings also worked in this trial.
+
+Track the client callback separately from the controller enable command and reception on a second device.
