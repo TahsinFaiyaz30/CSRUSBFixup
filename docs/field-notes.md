@@ -11,3 +11,5 @@ A 16-byte event can sit in a larger read while the host waits for another packet
 The full-length reply now gets through. The next hang occurs at Set Controller To Host Flow Control.
 
 Use the existing unsupported-command continuation so the setup chain can advance.
+
+The first 22 steps completed with 0x0C31 gated. Write Num Broadcast Retransmissions left the controller unresponsive.
