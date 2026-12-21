@@ -117,3 +117,7 @@ Following manual recovery, the mouse and speaker worked together. A 12-second sc
 Count complete records in separate time windows. A recovered 0.3.3 session had 508 incoming packets while two earlier warm-start windows had none.
 
 The clone refused scan-response data 2,325 times before enabling advertising for about 23 seconds. The Galaxy missed the service again. The temporary setting was restored.
+
+## 0.3.4
+
+Version 0.3.4 requests a 20 ms pause for the matching vendor, product and revision. Preserve USB errors and the normal path for other devices.

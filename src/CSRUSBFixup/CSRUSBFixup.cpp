@@ -241,7 +241,9 @@ static __attribute__((noinline)) void handleSitePage(size_t idx, vnode_t vp, mem
 		return;
 	}
 
-	if ((d == Decision::Apply || d == Decision::AlreadyApplied) && !pageMatches(pageOffset, page)) {
+	if ((d == Decision::Apply || d == Decision::AlreadyApplied) &&
+		(!pageMatches(pageOffset, page) ||
+		 (s.fileOffset == 0xd3ae7 && memcmp(page + 0x8c4, kEditUsbOpen, sizeof(kEditUsbOpen))))) {
 		OSIncrementAtomic(&st.refused);
 		if (takeLogBudget())
 			SYSLOG(MODULE_SHORT, "%s: unexpected page digest at 0x%llx - leaving page untouched", s.id, pageOffset);
@@ -328,6 +330,7 @@ static void pluginStart() {
 
 	for (size_t i = 0; i < kSiteCount; i++) {
 		switch (kSites[i].group) {
+			case Group::UsbStart:  gState[i].active = gScanIdleEnabled && !checkKernelArgument("-csrusbnostart"); break;
 			case Group::Transport: gState[i].active = true; break;
 			case Group::Gate:      gState[i].active = gGatesEnabled; break;
 			case Group::LeKeep:    gState[i].active = gLeKeepEnabled; break;

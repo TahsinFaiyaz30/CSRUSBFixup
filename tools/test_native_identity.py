@@ -23,7 +23,7 @@ class IdentityTests(unittest.TestCase):
         for row in rows.splitlines():
             _, off, _, edit, old, new = row.split()
             entries.append((int(off) + int(edit), bytes.fromhex(old), bytes.fromhex(new)))
-        self.assertEqual(sorted(entries), list(csr))
+        self.assertEqual(sorted(entries), sorted(csr))
         last = 0
         for off, old, new in sorted(csr + blue):
             self.assertGreaterEqual(off, last)
@@ -65,6 +65,14 @@ class IdentityTests(unittest.TestCase):
                 sample[off:off + len(old)] = old
         sample[0x65e3dc] = 0x0f
         with self.assertRaisesRegex(ValueError, "unknown edit"):
+            verify(sample)
+
+    def test_usb_call_requires_helper(self):
+        sample = bytearray(self.original)
+        off, old, new = csr[-1]
+        self.assertEqual(off, 0xd3b0d)
+        sample[off:off+len(old)] = new
+        with self.assertRaisesRegex(ValueError, "USB call without helper"):
             verify(sample)
 
     def test_unrelated_changes_and_partial_pages(self):

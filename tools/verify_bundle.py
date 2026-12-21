@@ -59,13 +59,16 @@ def signed_pages(binary):
     pages = set()
     data = bytearray(data)
     sites = run(ROOT/'build/test_patch_sites', '--catalog').splitlines()
-    require(len(sites) == 11, 'unexpected site count')
+    require(len(sites) == 13, 'unexpected site count')
     contexts = []
     for line in sites:
         name, off, length, edit, orig, changed = line.split()
         off, length, edit = int(off), int(length), int(edit)
         orig, changed = bytes.fromhex(orig), bytes.fromhex(changed)
-        require(0 < length <= 80 and 0 <= edit < length and 0 < len(orig) <= length-edit
+        limits = {"usb-start-helper": (0xd38bd, 144, 7, 114),
+                  "usb-start-cycle": (0xd3ae7, 182, 38, 136)}
+        valid = ((off, length, edit, len(orig)) == limits[name] if name in limits else 0 < length <= 80)
+        require(valid and 0 <= edit < length and 0 < len(orig) <= length-edit
                 and base <= off <= base + len(image) - length and off % PAGE + length <= PAGE,
                 name + ' invalid context range')
         pos = off + edit
@@ -75,7 +78,7 @@ def signed_pages(binary):
         contexts.append((name, off, length))
         require(name.encode() + b'\0' in binary and changed in binary, name + ' missing from kext')
         pages.add(off - off % PAGE)
-    require(len(pages) == 8 and len({c[0] for c in contexts}) == len(sites), 'wrong page or site set')
+    require(len(pages) == 9 and len({c[0] for c in contexts}) == len(sites), 'wrong page or site set')
     for off in sorted(pages):
         page = bytearray(data[off:off + PAGE])
         if off == 0xd1000 and page[0x7f4:0x7fb] == bytes.fromhex('81fa5c0a0000eb'):

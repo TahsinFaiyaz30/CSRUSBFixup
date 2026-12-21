@@ -9,6 +9,8 @@ umask 077
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 mkdir -p build test-results/raw
+clang++ -std=c++14 -Wall -Wextra -O1 -I src/CSRUSBFixup -o build/test_usb_start tools/test_usb_start.cpp tools/usb_start_fixture.S
+build/test_usb_start
 echo "== offline ACL capture fixtures"
 /usr/bin/python3 -IB tools/test_analyze_acl.py
 clang++ -std=c++14 -Wall -Wextra -O1 -I src/CSRUSBFixup -o build/test_patch_sites tools/test_patch_sites.cpp tools/page2_fixture.S tools/scan_idle_fixture.S

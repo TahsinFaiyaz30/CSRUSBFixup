@@ -30,6 +30,24 @@ CSR = (
                "4183bc24b4070000010f85c10300004c89e7be02000000",
                "418b9c24b00700008d43fe83e0fd75284c89e78d7001e8997cfeff"
                "83fb0274184c89e783bfb4070000010f85bc0300008d73fe"),
+    (0xd38c4, "4989fe488d3dd2fe790031c0e8aec91400498b7e20488b07ff90e800000089c3"
+               "85c0742081fbc50200e07521498b7608418b5610488d3dc1fe790031c0e87dc9"
+               "1400eb2741c70601000000eb10488d3de1fe790089de31c0e862c91400488d3d"
+               "fefe790031c0e854c9140089d85b415e5dc3",
+               "4889fb488b7f20488b07ff90e800000085c07506c703010000005b415e5dc355"
+               "4889e5415653498b5f2050504889df488b034889e6ff5078595a85c075326681"
+               "f99188752b4889df488b036a015eff900001000085c07518bf204e0000e86060"
+               "71004889df488b0331f6ff9000010000eba8"),
+    (0xd3b0d, "0f85dd030000498b7f20488b07488b7588ff507085c00f85c7030000c745cc00"
+               "0000000f57c0410f110424498b7f20488b07488db548ffffff488d55ccff90e0"
+               "0000004189c585c00f859503000048895d984c8965c06641c747180001664181"
+               "7f14ac057522488b45880fb70005707dffff83f8067711b9530000000fa3c173"
+               "076641c747180203",
+               "754d498b7f20488b07488b7588ff507085c0753b813b120a01007509e8b5fdff"
+               "ff85c075238945cc0f57c0410f110424498b7f20488b07488db548ffffff488d"
+               "55ccff90e00000004189c585c07405e98f03000048895d984c8965c06641c747"
+               "18000166813bac05751d0fb743022d9082000083f806770f6a53590fa3c17307"
+               "6641c74718020390"),
 )
 CSR = tuple((k, bytes.fromhex(a), bytes.fromhex(b)) for k, a, b in CSR)
 BLUE = (
@@ -76,6 +94,8 @@ def verified_original(raw):
             raise ValueError(f"unknown edit at {off:#x}")
         observed.append(off)
         image[off:off + len(changed)] = original
+    if 0xd3b0d in observed and 0xd38c4 not in observed:
+        raise ValueError("USB call without helper")
     verify_slots(image)
     if sha256(image).hexdigest() != ORIGINAL:
         raise ValueError("24H326 original whole file")
