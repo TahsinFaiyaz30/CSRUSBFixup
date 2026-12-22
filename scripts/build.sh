@@ -56,6 +56,19 @@ clang "${COMMON[@]}" "${CXXFLAGS[@]}" "${OPT[@]}" "${DEFS[@]}" -Wno-unused-varia
 sed -e "s/@BUNDLE_ID@/$BUNDLE_ID/g" -e "s/@VERSION@/$VERSION/g" "$SRC/kmod_info.c.in" > "$OBJ/kmod_info.c"
 clang "${COMMON[@]}" -x c "${OPT[@]}" "${DEFS[@]}" -c "$OBJ/kmod_info.c" -o "$OBJ/kmod_info.o"
 
+# ld records the object mtimes in the Debug symbol map. Use the source date
+# for all three entries so rebuilding the same tag produces the same ZIP.
+if [ "$CONFIG" = Debug ] && [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    python3 -IB - "$SOURCE_DATE_EPOCH" "$OBJ"/*.o <<'PY'
+import os
+import sys
+
+epoch = int(sys.argv[1])
+for path in sys.argv[2:]:
+    os.utime(path, (epoch, epoch))
+PY
+fi
+
 echo "== linking"
 clang -arch x86_64 -mmacosx-version-min=10.8 -mkernel -fapple-kext -nostdlib \
       -Xlinker -kext -Xlinker -no_data_const ${LINK_MAP[@]+"${LINK_MAP[@]}"} \
