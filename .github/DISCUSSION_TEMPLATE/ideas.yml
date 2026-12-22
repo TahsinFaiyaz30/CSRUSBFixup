@@ -6,6 +6,9 @@ body:
   - type: textarea
     id: need
     attributes:
+      value: |
+        Who would use this:
+        Current problem:
       label: What would this improve?
       description: Describe the situation and who would benefit.
     validations:
@@ -13,9 +16,14 @@ body:
   - type: textarea
     id: approach
     attributes:
+      value: |
+        Possible solution:
+        Tradeoffs:
       label: What would you try?
       description: Include any relevant devices, prior tests or compatibility concerns.
   - type: textarea
     id: evidence
     attributes:
+      value: |
+        How to test the idea:
       label: What outcome would make the experiment worthwhile?

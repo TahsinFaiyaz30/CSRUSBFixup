@@ -1,0 +1,16 @@
+title: "[Announcement] "
+body:
+  - type: textarea
+    id: news
+    attributes:
+      label: Project update
+      value: |
+        What changed:
+
+        Who is affected:
+
+        Known limits:
+
+        Relevant links:
+    validations:
+      required: true

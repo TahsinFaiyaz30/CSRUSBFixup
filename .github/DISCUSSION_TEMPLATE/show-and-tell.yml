@@ -1,0 +1,17 @@
+title: "[Show and tell] "
+body:
+  - type: markdown
+    attributes:
+      value: "Describe your setup without addresses, device serials, raw logs, EFI files or screenshots of nearby devices."
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup and results
+      value: |
+        Host and macOS build:
+        Dongle model and revision:
+        Kext version:
+        What worked:
+        Limitations or manual steps:
+    validations:
+      required: true

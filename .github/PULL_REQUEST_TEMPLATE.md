@@ -1,16 +1,25 @@
-## What changed and why?
+## What changed?
 
-<!-- Link the issue and describe the behavior before and after this change. -->
+- Problem:
+- Change:
+- Related issue or discussion:
 
-## Verification
+## How I checked it
 
-<!-- List the commands and outcomes. For hardware work include the build, revision, model, number of attempts and any manual recovery. Mark anything untested. -->
+- Build or test commands:
+- Results:
+- Untested cases:
 
-## Risk and rollback
+<!-- For hardware work, include the macOS build, controller revision, accessories and attempts. For documentation-only changes, a link or rendering check is enough. -->
 
-<!-- Describe failure modes, the fallback and any effect on other controllers or existing connections. -->
+## Risks and rollback
 
-- [ ] I checked the affected behavior and listed the limits of my testing.
-- [ ] I preserved validation, real HCI errors, privacy settings and the controller failure flag.
-- [ ] I included no raw traces, device addresses, keys, EFI files or system binaries.
-- [ ] I updated the relevant documentation or explained why no update is needed.
+- Possible regression:
+- How to revert:
+
+## Checklist
+
+- [ ] I listed what I tested and what remains unverified.
+- [ ] I preserved the runtime checks, actual HCI errors, user privacy and the controller failure flag.
+- [ ] I excluded private logs, packet captures, keys, addresses, EFI files and system binaries.
+- [ ] I updated the affected docs or explained why no update is needed.

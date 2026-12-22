@@ -11,6 +11,9 @@ body:
   - type: textarea
     id: problem
     attributes:
+      value: |
+        Goal:
+        Current limitation:
       label: What are you trying to do?
       description: Identify the affected hardware or workflow and where it falls short today.
     validations:
@@ -18,6 +21,9 @@ body:
   - type: textarea
     id: proposal
     attributes:
+      value: |
+        Proposed change:
+        Other options considered:
       label: Proposed behavior
       description: Describe the smallest change that would help and any alternatives you have tried.
     validations:
@@ -25,6 +31,10 @@ body:
   - type: textarea
     id: verification
     attributes:
+      value: |
+        Success criteria:
+        Regression to check:
+        Fallback:
       label: How could we verify the result?
       description: Include a success criterion, a possible regression and a safe fallback.
     validations:

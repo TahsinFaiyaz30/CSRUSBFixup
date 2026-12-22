@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Search existing reports
+    url: https://github.com/TahsinFaiyaz30/CSRUSBFixup/issues?q=is%3Aissue
+    about: Look for the same symptom or model across open and closed reports.
   - name: Setup and compatibility questions
     url: https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions/new?category=q-a
     about: Ask about a setup, dependency or result without opening a bug.

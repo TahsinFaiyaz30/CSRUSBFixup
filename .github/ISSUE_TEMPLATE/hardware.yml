@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Check the [test matrix](https://github.com/TahsinFaiyaz30/CSRUSBFixup/blob/main/docs/compatibility.md) and [existing reports](https://github.com/TahsinFaiyaz30/CSRUSBFixup/issues) first.
-        **This form is public.** Share model names and counts. Never attach packet captures, EFI files, full logs, serial numbers, Bluetooth addresses or pairing data.
+        Fill in the prompts and remove unused lines. **This form is public.** Share model names and counts. Never attach packet captures, EFI files, full logs, serial numbers, Bluetooth addresses or pairing data.
   - type: input
     id: release
     attributes:
@@ -83,17 +83,23 @@ body:
   - type: textarea
     id: observations
     attributes:
+      value: |
+        Scenario:
+        Successful attempts / total attempts:
+        Input or audio behavior:
+        Manual steps:
+        Duration:
       label: Results by scenario
       description: Give successes out of attempts, duration, actual input or audio behavior, and any manual steps. Keep warm and cold boot counts separate.
-      placeholder: |
-        Warm restart — 1 of 2 initialized without intervention.
-        Input — pointer and scrolling worked.
-        Audio — stereo route appeared, playback untested.
     validations:
       required: true
   - type: textarea
     id: counts
     attributes:
+      value: |
+        Interface clients:
+        Applied / refused / foreign:
+        Error codes:
       label: Optional diagnostic counts
       description: List applied, refused and foreign sites, interface client count and numeric restart reasons. Never paste a raw report.
   - type: checkboxes

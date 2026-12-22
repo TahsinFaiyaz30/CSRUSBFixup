@@ -1,0 +1,15 @@
+title: "[General] "
+body:
+  - type: markdown
+    attributes:
+      value: "Start a conversation here. Please keep private logs, hardware addresses and EFI data out of public posts."
+  - type: textarea
+    id: topic
+    attributes:
+      label: Topic
+      value: |
+        What I noticed:
+
+        What I would like to discuss:
+    validations:
+      required: true
