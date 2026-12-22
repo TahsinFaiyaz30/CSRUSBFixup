@@ -1,0 +1,24 @@
+title: "[Question] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [compatibility](https://github.com/TahsinFaiyaz30/CSRUSBFixup/blob/main/docs/compatibility.md) first.
+        This discussion is public. Omit logs, addresses, serials, EFI files, packet captures and keys.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: Include the step or behavior you need help understanding.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Relevant setup
+      description: If applicable, include your macOS build, dongle revision and kext version.
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you already checked?
+      description: A short summary is enough. Avoid repeating a failed boot or a risky test.

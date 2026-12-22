@@ -1,0 +1,21 @@
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: "Use model names and anonymized results only. Never share private hardware data or packet logs."
+  - type: textarea
+    id: need
+    attributes:
+      label: What would this improve?
+      description: Describe the situation and who would benefit.
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: What would you try?
+      description: Include any relevant devices, prior tests or compatibility concerns.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What outcome would make the experiment worthwhile?

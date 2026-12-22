@@ -1,0 +1,38 @@
+name: Feature request
+description: Propose a focused improvement with a way to verify it.
+title: "[Feature] "
+labels: ["enhancement", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For early ideas, try [Discussions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions/categories/ideas).
+        For a different controller or macOS build, include what is known about its compatibility. Never post a system binary or capture.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Identify the affected hardware or workflow and where it falls short today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the smallest change that would help and any alternatives you have tried.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: How could we verify the result?
+      description: Include a success criterion, a possible regression and a safe fallback.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before posting
+      options:
+        - label: I removed private information, packet logs, keys, device addresses and EFI data.
+          required: true

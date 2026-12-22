@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Setup and compatibility questions
+    url: https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions/new?category=q-a
+    about: Ask about a setup, dependency or result without opening a bug.
+  - name: Report a vulnerability privately
+    url: https://github.com/TahsinFaiyaz30/CSRUSBFixup/security/advisories/new
+    about: Use a private report for potential security or privacy problems.
+  - name: Tested hardware and known limitations
+    url: https://github.com/TahsinFaiyaz30/CSRUSBFixup/blob/main/docs/compatibility.md
+    about: Compare your dongle revision, operating system and symptoms with the recorded tests.

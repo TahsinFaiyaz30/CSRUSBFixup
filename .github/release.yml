@@ -1,0 +1,12 @@
+changelog:
+  categories:
+    - title: Fixes
+      labels: [bug]
+    - title: Hardware and compatibility
+      labels: ["hardware report", startup, usb, ble, "classic audio", stability]
+    - title: Build and packaging
+      labels: [build, dependencies]
+    - title: Documentation
+      labels: [documentation]
+    - title: Other changes
+      labels: ["*"]

@@ -1,0 +1,105 @@
+name: Hardware test report
+description: Share working, partial or failed results for a specific dongle and host.
+title: "[Hardware] "
+labels: ["hardware report", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [test matrix](https://github.com/TahsinFaiyaz30/CSRUSBFixup/blob/main/docs/compatibility.md) and [existing reports](https://github.com/TahsinFaiyaz30/CSRUSBFixup/issues) first.
+        **This form is public.** Share model names and counts. Never attach packet captures, EFI files, full logs, serial numbers, Bluetooth addresses or pairing data.
+  - type: input
+    id: release
+    attributes:
+      label: CSRUSBFixup version or commit
+      description: Include the full tag and whether you used a release ZIP or a local build.
+      placeholder: "v0.3.5-beta.1, release ZIP"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: macOS version, build and architecture
+      placeholder: "Sequoia 15.8.4 (24H326), x86_64"
+    validations:
+      required: true
+  - type: input
+    id: dongle
+    attributes:
+      label: USB dongle and revision
+      description: Include VID, PID, bcdDevice and firmware if known. Do not include the device address.
+      placeholder: "BT DONGLE10, 0A12:0001, 0x8891, firmware 513"
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: CPU, chipset and USB port
+      placeholder: "Ryzen 5 5600G, B450, XHC1 HS02, 12 Mbps"
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: OpenCore, Lilu, BlueToolFixup and connection scan settings
+      description: List versions, relevant Bluetooth options and the scan interval/window if known. Leave out unrelated boot arguments.
+      placeholder: "OpenCore version unknown, Lilu 1.7.3, BlueToolFixup 2.7.3, 480/48"
+  - type: input
+    id: accessories
+    attributes:
+      label: Accessory models and connection type
+      placeholder: "MX Master 4 over BLE, JBL Charge 5 over Classic"
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: What did you test?
+      multiple: true
+      options:
+        - Warm restart
+        - Cold boot
+        - Pairing and saved connections
+        - BLE mouse or keyboard
+        - Classic audio
+        - Scanning
+        - Advertising with a separate receiver
+        - File transfer
+        - USB reattachment
+        - Sleep and wake
+        - Extended use
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Overall result
+      options:
+        - Worked without intervention
+        - Worked after manual recovery
+        - Partly worked
+        - Failed
+        - Inconclusive
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: Results by scenario
+      description: Give successes out of attempts, duration, actual input or audio behavior, and any manual steps. Keep warm and cold boot counts separate.
+      placeholder: |
+        Warm restart — 1 of 2 initialized without intervention.
+        Input — pointer and scrolling worked.
+        Audio — stereo route appeared, playback untested.
+    validations:
+      required: true
+  - type: textarea
+    id: counts
+    attributes:
+      label: Optional diagnostic counts
+      description: List applied, refused and foreign sites, interface client count and numeric restart reasons. Never paste a raw report.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before posting
+      options:
+        - label: I removed private information, packet logs, keys, device addresses and EFI data.
+          required: true
