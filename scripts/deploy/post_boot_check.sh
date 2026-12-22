@@ -34,7 +34,7 @@ usb_ownership() {
   echo "Capture epoch $(date +%s)"
   echo "## Bluetooth boot options"
   args="$(nvram boot-args 2>/dev/null | cut -f2- || true)"
-  for arg in -btlfxcsrusb -csrusboff -csrusbnogate -csrusbnolekeep -csrusbnoscanidle -liluoff -btlfxoff; do
+  for arg in -btlfxcsrusb -csrusboff -csrusbnogate -csrusbnolekeep -csrusbnoscanidle -csrusbnostart -liluoff -btlfxoff; do
     case " $args " in *" $arg "*) echo "$arg present" ;; *) echo "$arg absent" ;; esac
   done
   for var in bluetoothHostControllerSwitchBehavior bluetoothExternalDongleFailed; do

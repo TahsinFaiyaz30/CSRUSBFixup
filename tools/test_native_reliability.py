@@ -102,6 +102,17 @@ class ReliabilityTest(unittest.TestCase):
                 self.assertFalse(report.snapshot_info(full.replace(entry, ""))["trial_observed"])
         self.assertFalse(report.snapshot_info(full.replace("0.3.3", "0.3.4"))["trial_observed"])
 
+        startup = ["-csrusbnostart absent"] + [
+            f'"csrusb-{site}-{key}" = {value}' for site in report.USB_START
+            for key, value in (("active", "Yes"), ("patched", 1), ("refused", 0), ("foreign", 0))]
+        for version in ("0.3.4", "0.3.5"):
+            complete = full.replace("0.3.3", version) + "\n" + "\n".join(startup)
+            self.assertTrue(report.snapshot_info(complete)["trial_observed"])
+            for item in (*flags, *fields, *startup):
+                with self.subTest(version=version, missing=item):
+                    self.assertFalse(report.snapshot_info(complete.replace(item, ""))["trial_observed"])
+        self.assertFalse(report.snapshot_info(complete.replace("0.3.5", "0.3.6"))["trial_observed"])
+
     def test_disconnected_accessory_is_not_controller_loss(self):
         info = report.snapshot_info(snapshot().replace("mouse listed", "mouse unlisted")
                                     .replace("devices 2", "devices 1"))

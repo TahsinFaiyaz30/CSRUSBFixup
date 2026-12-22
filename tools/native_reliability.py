@@ -20,6 +20,8 @@ SITES = {
 }
 LE_KEEP = {"le-keep-reduce", "le-keep-scan-params"}
 SCAN_IDLE = {"scan-idle-712"}
+USB_START = {"usb-start-helper", "usb-start-cycle"}
+START_VERSIONS = ("0.3.4", "0.3.5")
 TERMS = {
     "Stack initialization complete": "stack_initialized",
     "Bluetooth error - restarting": "restart_request",
@@ -65,12 +67,15 @@ def snapshot_info(text):
     # An older boot cannot establish that a later site's page was applied.
     sites = SITES
     extra = ()
-    if version in ("0.3.2", "0.3.3"):
+    if version in ("0.3.2", "0.3.3") + START_VERSIONS:
         sites = sites | LE_KEEP
         extra += ('"csrusb-lekeep-enabled" = Yes', '-csrusbnolekeep absent')
-    if version == "0.3.3":
+    if version in ("0.3.3",) + START_VERSIONS:
         sites = sites | SCAN_IDLE
         extra += ('"csrusb-scanidle-enabled" = Yes', '-csrusbnoscanidle absent')
+    if version in START_VERSIONS:
+        sites = sites | USB_START
+        extra += ("-csrusbnostart absent",)
     verified = all(f'"csrusb-{site}-active" = Yes' in header and
                    int(counters.get(site + "-patched", 0)) > 0 and
                    all(counters.get(site + "-" + key) == "0" for key in ("refused", "foreign"))
@@ -89,7 +94,7 @@ def snapshot_info(text):
                 clients=clients, power=power, devices=field(r"connected devices (\d+)$"),
                 speaker=field(r"trial speaker (listed|unlisted)$"),
                 mouse=field(r"trial mouse (listed|unlisted)$"),
-                trial_observed=bool(active and hardware and port and version in ("0.3.1", "0.3.2", "0.3.3")
+                trial_observed=bool(active and hardware and port and version in ("0.3.1", "0.3.2", "0.3.3") + START_VERSIONS
                                     and verified and flags))
 
 
