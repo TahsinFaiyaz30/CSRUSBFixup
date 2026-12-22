@@ -10,6 +10,8 @@ Start with the [hardware matrix](docs/compatibility.md) and [open issues](https:
 - [Ask a question](https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions/new?category=q-a) or [discuss an idea](https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions/new?category=ideas) before proposing a new OS profile.
 - Use [private reporting](SECURITY.md) for security problems.
 
+[How automatic labels, duplicate checks and reopening work](docs/community.md)
+
 ## Protect personal data
 
 Keep captures, full logs, EFI files, backups, system binaries, serial numbers, Bluetooth addresses and keys off GitHub. Summarize error codes and counts. Crop or redact screenshots first. Never repeat a failed power transition or change the failure flag for a report.

@@ -60,6 +60,6 @@ scripts/ci.sh
 
 The output is `build/Release/CSRUSBFixup.kext`. Run `scripts/test.sh` on the **exact** target build for the signed daemon and import checks. CI runs the matching, packaging and simulated USB tests independently of the target machine. A passing build alone does not establish a working Bluetooth connection.
 
-[Contributing](CONTRIBUTING.md) · [Release process](docs/releases.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY.md)
+[Contributing](CONTRIBUTING.md) · [Community checks](docs/community.md) · [Release process](docs/releases.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY.md)
 
 Maintained by [Tahsin Faiyaz](https://github.com/TahsinFaiyaz30) · [BSD 3-Clause](LICENSE)

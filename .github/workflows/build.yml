@@ -32,6 +32,8 @@ jobs:
         run: |
           git merge-base --is-ancestor HEAD origin/main
           python3 -c 'import os, sys; sys.path.insert(0, "scripts"); import distribute as d; print(d.channel(os.environ["GITHUB_REF_NAME"], (d.ROOT / "VERSION").read_text().strip()))'
+      - name: Test community automation offline
+        run: python3 -IB .github/automation/test_triage.py
       - name: Fetch pinned Lilu and MacKernelSDK sources
         run: scripts/bootstrap.sh --build-only
       - name: Compile Release and Debug
