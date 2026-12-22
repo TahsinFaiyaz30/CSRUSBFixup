@@ -8,7 +8,9 @@ ver="$(cat VERSION)"
 scripts/build.sh Release
 scripts/test.sh
 out="release/CSRUSBFixup-$ver"
-rm -rf "$out" "$out.zip" "$out.zip.sha256"
+for file in "$out" "$out.zip" "$out.zip.sha256"; do
+    if [ -e "$file" ]; then echo "Preserving existing artifact $file" >&2; exit 1; fi
+done
 mkdir -p "$out"
 ditto build/Release/CSRUSBFixup.kext "$out/CSRUSBFixup.kext"
 cp README.md docs/install.md LICENSE THIRD_PARTY.md "$out/"

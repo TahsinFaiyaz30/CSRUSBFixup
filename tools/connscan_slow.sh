@@ -13,6 +13,7 @@ owner=${SUDO_USER:?run through sudo from the owner account}
 project=$(cd "$(dirname "$0")/.." && pwd)
 plist=/Library/Preferences/com.apple.MobileBluetooth.debug
 umask 077
+[ -d "$project/test-results/raw" ] || { echo "Create test-results/raw as your normal user first" >&2; exit 1; }
 backup="$project/test-results/raw/debug-plist-$(date +%Y%m%d-%H%M%S).plist"
 [ -f "$plist.plist" ] && cp -p "$plist.plist" "$backup" && chown "$owner" "$backup" && echo "backup $backup"
 if [ "${1:-}" = "--remove" ]; then
