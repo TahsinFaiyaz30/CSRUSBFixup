@@ -8,11 +8,13 @@ done
 for suite in analyze_acl analyze_le_recovery native_hotplug native_reliability release; do
     python3 -IB "tools/test_$suite.py"
 done
-bundle=build/Release/CSRUSBFixup.kext
-plutil -lint "$bundle/Contents/Info.plist"
 flags=(-arch x86_64 -std=c++14 -Wall -Wextra -O1 -I src/CSRUSBFixup)
 clang++ "${flags[@]}" tools/test_ci.cpp -o build/test_ci
-build/test_ci "$bundle/Contents/MacOS/CSRUSBFixup"
+for config in Release Debug; do
+    bundle="build/$config/CSRUSBFixup.kext"
+    plutil -lint "$bundle/Contents/Info.plist"
+    build/test_ci "$bundle/Contents/MacOS/CSRUSBFixup"
+done
 clang++ "${flags[@]}" tools/test_usb_start.cpp tools/usb_start_fixture.S -o build/test_usb_start
 build/test_usb_start
 clang++ "${flags[@]}" tools/test_patch_sites.cpp tools/page2_fixture.S tools/scan_idle_fixture.S -o build/test_patch_sites

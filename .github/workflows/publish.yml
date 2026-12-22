@@ -9,7 +9,19 @@ on:
       sha:
         required: true
         type: string
-      artifact:
+      release_id:
+        required: true
+        type: string
+      debug_id:
+        required: true
+        type: string
+      release_sha:
+        required: true
+        type: string
+      debug_sha:
+        required: true
+        type: string
+      notes:
         required: true
         type: string
       final:
@@ -39,10 +51,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER_ID: ${{ github.repository_owner_id }}
-          ARTIFACT: ${{ inputs.artifact }}
         run: |
           set -euo pipefail
-          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$ARTIFACT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
           version='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
           if [[ "$REVIEW" == release ]]; then
             [[ "$TAG" =~ ${version}$ ]]
@@ -53,22 +64,36 @@ jobs:
             jq -e --arg env "$REVIEW" --arg owner "$OWNER_ID" '
               any(.[]; .state == "approved" and (.user.id | tostring) == $owner
                 and any(.environments[]; .name == $env))' >/dev/null
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ inputs.artifact }}
-          merge-multiple: true
-          path: dist
-      - name: Verify the approved package, create its tag and publish
-        working-directory: dist
+      - name: Verify both approved ZIPs before creating the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          DEBUG_ID: ${{ inputs.debug_id }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          DEBUG_SHA: ${{ inputs.debug_sha }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          fetch_package() {
+            local id="$1" sum="$2" zip="CSRUSBFixup-${TAG#v}-$3.zip"
+            [[ "$id" =~ ^[1-9][0-9]*$ && "$sum" =~ ^[0-9a-f]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$zip"
+            printf '%s  %s\n' "$sum" "$zip" | sha256sum --check -
+            unzip -tq "$zip"
+            unzip -z "$zip" | grep -Fx "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SOURCE"
+          }
+          [[ "$RELEASE_SHA" != "$DEBUG_SHA" ]]
+          fetch_package "$RELEASE_ID" "$RELEASE_SHA" RELEASE
+          fetch_package "$DEBUG_ID" "$DEBUG_SHA" DEBUG
+          printf '%s' "$NOTES" | base64 --decode > release.md
+          grep -Fq "$RELEASE_SHA" release.md
+          grep -Fq "$DEBUG_SHA" release.md
+      - name: Tag the approved commit and publish both ZIPs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           file="CSRUSBFixup-${TAG#v}"
-          zip="$file.zip"
-          [[ -s "$zip" && -s release.md ]]
-          [[ "$(sha256sum "$zip")" == "$(cat "$zip.sha256")" ]]
-          [[ "$(unzip -p "$zip" "$file/SOURCE_COMMIT")" == "$SOURCE" ]]
           flags=(--prerelease --latest=false)
           if [[ "$REVIEW" == release ]]; then
             latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
@@ -80,6 +105,6 @@ jobs:
           # Creating a ref fails atomically if another review already took this tag.
           gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
             -f "ref=refs/tags/$TAG" -f "sha=$SOURCE" --silent
-          gh release create "$TAG" "$zip" "$zip.sha256" \
+          gh release create "$TAG" "$file-RELEASE.zip" "$file-DEBUG.zip" \
             --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
             --title "CSRUSBFixup $TAG" --notes-file release.md

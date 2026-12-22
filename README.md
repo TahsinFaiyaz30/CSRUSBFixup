@@ -13,6 +13,8 @@ I started this project after a USB dongle showed up in System Information but fa
 
 **Downloads** · [Latest release](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases/latest) · [Final releases](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases?q=prerelease%3Afalse) · [Pre-releases](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases?q=prerelease%3Atrue) · [All versions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases)
 
+Choose **RELEASE** for normal use or **DEBUG** for diagnostics. Each ZIP contains one `CSRUSBFixup.kext`. Install only one.
+
 [Check compatibility](docs/compatibility.md) · [Setup and rollback](docs/install.md) · [Report a result](https://github.com/TahsinFaiyaz30/CSRUSBFixup/issues/new/choose) · [Discussions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions)
 
 ## Check the hardware first
@@ -57,10 +59,12 @@ On an Intel Mac with Xcode Command Line Tools and Git, run the following from th
 ```sh
 scripts/bootstrap.sh --build-only
 scripts/build.sh Release
+scripts/build.sh Debug
 scripts/ci.sh
+python3 -IB scripts/distribute.py
 ```
 
-The output is `build/Release/CSRUSBFixup.kext`. Run `scripts/test.sh` on the **exact** target build for the signed daemon and import checks. CI runs the matching, packaging and simulated USB tests independently of the target machine. A passing build alone does not establish a working Bluetooth connection.
+The two ZIPs are in `build/dist/`. Run `scripts/test.sh` on the **exact** target build for the signed daemon and import checks. CI runs the matching, packaging and simulated USB tests independently of the target machine. A passing build alone does not establish a working Bluetooth connection.
 
 [Contributing](CONTRIBUTING.md) · [Community checks](docs/community.md) · [Release process](docs/releases.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY.md)
 

@@ -46,8 +46,12 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       pre: ${{ steps.plan.outputs.pre }}
       final: ${{ steps.plan.outputs.final }}
-      pre_id: ${{ steps.pre.outputs.artifact-id }}
-      final_id: ${{ steps.final.outputs.artifact-id }}
+      release_id: ${{ steps.release_zip.outputs.artifact-id }}
+      debug_id: ${{ steps.debug_zip.outputs.artifact-id }}
+      release_sha: ${{ steps.plan.outputs.release_sha }}
+      debug_sha: ${{ steps.plan.outputs.debug_sha }}
+      pre_notes: ${{ steps.plan.outputs.pre_notes }}
+      final_notes: ${{ steps.plan.outputs.final_notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,22 +65,22 @@ jobs:
           CHANNEL: ${{ github.event_name == 'workflow_run' && 'auto' || inputs.channel }}
           PREVIEW: ${{ inputs.preview }}
         run: python3 -IB scripts/promote.py
-      - name: Save pre-release for review
-        if: steps.plan.outputs.pre != ''
-        id: pre
+      - name: Save Release for review
+        if: steps.plan.outputs.sha != ''
+        id: release_zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: review-${{ steps.plan.outputs.pre }}
-          path: build/review/pre/
+          path: build/review/*-RELEASE.zip
+          archive: false
           if-no-files-found: error
           retention-days: 60
-      - name: Save final package for review
-        if: steps.plan.outputs.final != ''
-        id: final
+      - name: Save Debug for review
+        if: steps.plan.outputs.sha != ''
+        id: debug_zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: review-${{ steps.plan.outputs.final }}
-          path: build/review/final/
+          path: build/review/*-DEBUG.zip
+          archive: false
           if-no-files-found: error
           retention-days: 60
 
@@ -91,7 +95,11 @@ jobs:
     with:
       tag: ${{ needs.prepare.outputs.pre }}
       sha: ${{ needs.prepare.outputs.sha }}
-      artifact: ${{ needs.prepare.outputs.pre_id }}
+      release_id: ${{ needs.prepare.outputs.release_id }}
+      debug_id: ${{ needs.prepare.outputs.debug_id }}
+      release_sha: ${{ needs.prepare.outputs.release_sha }}
+      debug_sha: ${{ needs.prepare.outputs.debug_sha }}
+      notes: ${{ needs.prepare.outputs.pre_notes }}
       final: false
 
   final:
@@ -109,5 +117,9 @@ jobs:
     with:
       tag: ${{ needs.prepare.outputs.final }}
       sha: ${{ needs.prepare.outputs.sha }}
-      artifact: ${{ needs.prepare.outputs.final_id }}
+      release_id: ${{ needs.prepare.outputs.release_id }}
+      debug_id: ${{ needs.prepare.outputs.debug_id }}
+      release_sha: ${{ needs.prepare.outputs.release_sha }}
+      debug_sha: ${{ needs.prepare.outputs.debug_sha }}
+      notes: ${{ needs.prepare.outputs.final_notes }}
       final: true

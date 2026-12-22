@@ -21,13 +21,15 @@ Match **15.8.4, 24H326, x86_64, Darwin 24.6.0** and CDHash `73fd548983cae80c90d2
 
 ## 2. Inspect the package
 
-Get the ZIP and its matching `.sha256` from the [same release](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases). In the download directory, verify the checksum before extracting. For example, for the current release run
+Choose **one** ZIP from the [release page](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases). Use **RELEASE** for normal use or **DEBUG** for diagnostics. Both extract to the same `CSRUSBFixup.kext` name. Keep the two copies separate.
+
+Compare the result of the following command with the matching ZIP checksum on the release page. Substitute the filename you downloaded.
 
 ```sh
-shasum -a 256 -c CSRUSBFixup-0.3.5.zip.sha256
+shasum -a 256 CSRUSBFixup-0.3.5-RELEASE.zip
 ```
 
-Check the included `SOURCE_COMMIT` and release notes. The ZIP contains the plugin only, with documentation and licenses. Obtain [Lilu](https://github.com/acidanthera/Lilu/releases) and [BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases) separately. Keep an untouched copy of your working removable EFI and verify that you can recover it. Do not overwrite the only bootable copy.
+Stop if the checksum differs. Each ZIP contains only the plugin. The source commit and licenses are in the archive comment, visible with `unzip -z`. Obtain [Lilu](https://github.com/acidanthera/Lilu/releases) and [BlueToolFixup](https://github.com/acidanthera/BrcmPatchRAM/releases) separately. Keep an untouched copy of your working removable EFI and verify that you can recover it. Do not overwrite the only bootable copy.
 
 ## 3. Reproduce the test configuration on removable media
 

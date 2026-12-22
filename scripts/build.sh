@@ -35,7 +35,13 @@ mkdir -p "$OBJ" "$KEXT/Contents/MacOS"
 DEFS=(-DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT
       -DPRODUCT_NAME=CSRUSBFixup -DMODULE_VERSION="$VERSION" -DLILU_CUSTOM_IOKIT_INIT=1)
 OPT=(-Os)
-if [ "$CONFIG" = "Debug" ]; then DEFS+=(-DDEBUG=1); OPT=(-O0 -g); fi
+LINK_MAP=()
+if [ "$CONFIG" = "Debug" ]; then
+    DEFS+=(-DDEBUG=1)
+    OPT=(-O0 -g "-ffile-prefix-map=$ROOT=." -fdebug-compilation-dir=.)
+    # Keep the Debug symbols without embedding the runner's absolute paths.
+    LINK_MAP=(-Xlinker -oso_prefix -Xlinker "$ROOT/")
+fi
 
 COMMON=(-arch x86_64 -mmacosx-version-min=10.8 -mkernel -fapple-kext
         -nostdinc -fno-builtin -fno-common -fno-stack-protector
@@ -52,7 +58,7 @@ clang "${COMMON[@]}" -x c "${OPT[@]}" "${DEFS[@]}" -c "$OBJ/kmod_info.c" -o "$OB
 
 echo "== linking"
 clang -arch x86_64 -mmacosx-version-min=10.8 -mkernel -fapple-kext -nostdlib \
-      -Xlinker -kext -Xlinker -no_data_const \
+      -Xlinker -kext -Xlinker -no_data_const ${LINK_MAP[@]+"${LINK_MAP[@]}"} \
       -L "$SDK/Library/x86_64" -lkmod -lcc_kext \
       "$OBJ/CSRUSBFixup.o" "$OBJ/plugin_start.o" "$OBJ/kmod_info.o" \
       -o "$KEXT/Contents/MacOS/CSRUSBFixup"

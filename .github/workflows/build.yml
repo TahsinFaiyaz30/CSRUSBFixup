@@ -32,17 +32,22 @@ jobs:
         run: |
           scripts/build.sh Release
           scripts/build.sh Debug
-      - name: Check the Release kext, USB startup and offline fixtures
+      - name: Check both kexts, USB startup and offline fixtures
         run: scripts/ci.sh
-      - name: Package the Release kext
-        run: |
-          python3 -IB scripts/distribute.py
-          (cd build/dist && shasum -a 256 -c ./*.zip.sha256)
-      - name: Save the verified package
+      - name: Package Release and Debug separately
+        run: python3 -IB scripts/distribute.py
+      - name: Upload Release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: CSRUSBFixup-x86_64
-          path: build/dist/
+          path: build/dist/*-RELEASE.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload Debug
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/dist/*-DEBUG.zip
+          archive: false
           if-no-files-found: error
           retention-days: 90
       - name: Link to promotion
@@ -50,7 +55,7 @@ jobs:
         run: |
           {
             echo "### Test build · \`${GITHUB_SHA:0:12}\`"
-            echo "Download the artifact below to try it. This build has no permission to tag or publish."
+            echo "Choose **RELEASE** for normal use or **DEBUG** for diagnostics. Install only one."
             echo ""
             echo "[Promote a build]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/promote.yml) · Leave the build field empty for the latest build or use \`$GITHUB_RUN_ID\` for this exact one."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,57 @@
+name: Rebuild a published tag
+run-name: Rebuild ${{ inputs.tag }} for download
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select the original source and current packaging tools
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
+          sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$sha" HEAD
+          git worktree add --detach historical "$sha"
+          python3 -IB -c 'import os, sys; sys.path.insert(0, "scripts"); import distribute; distribute.channel(os.environ["TAG"], open("historical/VERSION").read().strip())'
+          cp scripts/build.sh scripts/distribute.py historical/scripts/
+          scripts/bootstrap.sh --build-only
+          ln -s "$PWD/third_party" historical/third_party
+      - name: Build both configurations from the tag
+        working-directory: historical
+        run: |
+          scripts/build.sh Release
+          scripts/build.sh Debug
+          python3 -IB scripts/distribute.py --tag "$TAG"
+      - name: Upload Release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: historical/build/dist/*-RELEASE.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload Debug
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: historical/build/dist/*-DEBUG.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 90

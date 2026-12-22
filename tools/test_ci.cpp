@@ -1,4 +1,4 @@
-// Test the real match decisions and compare the Release executable with
+// Test the real match decisions and compare each executable with
 // the compiled catalog. This suite never reads a macOS daemon image.
 #include "PageIdentity.hpp"
 #include <algorithm>

@@ -1,5 +1,5 @@
 """Prepare release candidates from a successful Actions build. Read access only."""
-import hashlib
+import base64
 import io
 import json
 import os
@@ -15,7 +15,7 @@ import distribute as dist
 
 SLUG = "TahsinFaiyaz30/CSRUSBFixup"
 BUILD = "build.yml"
-ARTIFACT = "CSRUSBFixup-x86_64"
+LEGACY = "CSRUSBFixup-x86_64"
 CHANNELS = ("alpha", "beta", "rc", "final")
 
 
@@ -66,11 +66,21 @@ def select_build(source):
     # Inspect the selected commit as data. Never run its code or a downloaded kext.
     git("merge-base", "--is-ancestor", sha, "HEAD")
     files = api(f"runs/{run['id']}/artifacts")["artifacts"]
-    matches = [a for a in files if a["name"] == ARTIFACT and not a["expired"]
-               and (not artifact_id or str(a["id"]) == artifact_id)]
-    if len(matches) != 1:
-        raise ValueError("Expected one unexpired CSRUSBFixup artifact for that build")
-    return run, matches[0]
+    version = git("show", f"{sha}:VERSION").decode().strip()
+    names = dist.filenames(f"{version}-dev.{sha[:12]}")
+    available = [a for a in files if not a["expired"]]
+    by_name = {a["name"]: a for a in available}
+    if len(by_name) != len(available):
+        raise ValueError("Ambiguous artifacts")
+    if set(by_name) == {LEGACY}:
+        selected = {LEGACY: by_name[LEGACY]}
+    elif set(by_name) == set(names.values()):
+        selected = {config: by_name[name] for config, name in names.items()}
+    else:
+        raise ValueError("Expected both Release and Debug from the same successful build")
+    if artifact_id and not any(str(a["id"]) == artifact_id for a in selected.values()):
+        raise ValueError("That artifact does not belong to the selected build")
+    return run, selected
 
 
 def plan(version, channel, tags, at_commit):
@@ -102,16 +112,23 @@ def plan(version, channel, tags, at_commit):
     return result
 
 
-def bundle(raw, digest, version, commit):
-    if digest != "sha256:" + hashlib.sha256(raw).hexdigest():
+def fetch(artifact):
+    raw = api(f"artifacts/{artifact['id']}/zip", binary=True)
+    if artifact["digest"] != "sha256:" + dist.sha256(raw):
         raise ValueError("GitHub artifact digest mismatch")
+    return raw
+
+
+def legacy_pair(raw, version, commit, root):
+    # Older CI uploads contained only Release. Accept a Debug counterpart
+    # only when the tagged sources AND original Release files match exactly.
     with zipfile.ZipFile(io.BytesIO(raw)) as outer:
         names = [name for name in outer.namelist() if name.endswith(".zip")]
         if len(names) != 1 or not re.fullmatch(r"CSRUSBFixup-[0-9A-Za-z.-]+\.zip", names[0]):
             raise ValueError("Unexpected build archive name")
         name = names[0]
         data = outer.read(name)
-        expected = f"{hashlib.sha256(data).hexdigest()}  {name}\n".encode()
+        expected = f"{dist.sha256(data)}  {name}\n".encode()
         if outer.read(name + ".sha256") != expected:
             raise ValueError("Build ZIP checksum mismatch")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -119,13 +136,28 @@ def bundle(raw, digest, version, commit):
         if archive.read(prefix + "SOURCE_COMMIT") != (commit + "\n").encode():
             raise ValueError("Build source does not match the workflow run")
         info, binary = [archive.read(prefix + "CSRUSBFixup.kext/" + path) for path in dist.PARTS]
-    dist.verify_bundle(version, info, binary)
-    return info, binary
+    tag = "v" + version
+    tagged = git("rev-parse", f"refs/tags/{tag}^{{commit}}").decode().strip()
+    if git("rev-parse", f"{tagged}:src/CSRUSBFixup") != git("rev-parse", f"{commit}:src/CSRUSBFixup"):
+        raise ValueError("No matching tagged source for this older artifact")
+    path = f"repos/{SLUG}/releases"
+    assets = json.loads(subprocess.check_output(["gh", "api", f"{path}/tags/{tag}"]))["assets"]
+    result = {}
+    for config, filename in dist.filenames(version).items():
+        asset, = [a for a in assets if a["name"] == filename]
+        payload = subprocess.check_output(["gh", "api", f"{path}/assets/{asset['id']}",
+                                          "-H", "Accept: application/octet-stream"])
+        if asset["digest"] != "sha256:" + dist.sha256(payload):
+            raise ValueError("Tagged package checksum mismatch")
+        result[config] = dist.read_package(payload, tagged, root)
+    if result["Release"] != (info, binary):
+        raise ValueError("Tagged Release differs from the selected build")
+    return result
 
 
 def prepare():
     channel = os.environ["CHANNEL"]
-    run, artifact = select_build(os.environ["SOURCE"])
+    run, artifacts = select_build(os.environ["SOURCE"])
     sha = run["head_sha"]
     if channel == "auto" and (run["head_branch"] != "main" or run["event"] != "push" or
                               sha != os.environ["GITHUB_SHA"]):
@@ -135,27 +167,37 @@ def prepare():
                    git("tag", "--points-at", sha).decode().splitlines())
     if not targets:
         return f"Already tagged or released · {version}. No approval requested."
-    raw = api(f"artifacts/{artifact['id']}/zip", binary=True)
-    info, binary = bundle(raw, artifact["digest"], version, sha)
     summary = [f"### [Build #{run['run_number']}]({dist.REPO}/actions/runs/{run['id']}) · "
                f"[`{sha[:12]}`]({dist.REPO}/commit/{sha})",
-               f"Executable SHA-256 · `{hashlib.sha256(binary).hexdigest()}`", ""]
+               "Choose **RELEASE** for normal use or **DEBUG** for diagnostics.", ""]
     outputs = {"sha": sha}
     # Use the licenses, notes and optional hardware pins from the original source.
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         tracked = set(git("ls-tree", "-r", "--name-only", sha, "docs/releases").decode().splitlines())
-        files = list(dist.DOCS)
+        files = list(dist.NOTICES)
         for tag in targets.values():
             files.extend(p for ext in ("md", "sha256")
                          if (p := f"docs/releases/{tag[1:]}.{ext}") in tracked)
         for path in files:
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_bytes(git("show", f"{sha}:{path}"))
+        if LEGACY in artifacts:
+            bundles = legacy_pair(fetch(artifacts[LEGACY]), version, sha, root)
+        else:
+            bundles = {c: dist.read_package(fetch(a), sha, root) for c, a in artifacts.items()}
+        # Review just one pair. A beta and its final promotion share the exact bytes.
+        for tag in targets.values():
+            dist.check_pin(root, tag, bundles)
+        review_tag = targets.get("final") or targets["pre"]
+        packages = dist.package(dist.ROOT / "build/review", review_tag, version, sha, bundles, root)
+        digests = {c: dist.sha256(p.read_bytes()) for c, p in packages.items()}
+        for config, digest in digests.items():
+            outputs[config.lower() + "_sha"] = digest
         for key, tag in targets.items():
-            out = dist.ROOT / "build/review" / key
-            dist.assemble(out, tag, version, sha, info, binary, root)
+            notes = dist.release_notes(tag, sha, digests, root)
             outputs[key] = tag
+            outputs[key + "_notes"] = base64.b64encode(notes.encode()).decode()
             summary.append(f"- **{'Final release' if key == 'final' else 'Pre-release'}** · `{tag}`")
     if os.environ.get("PREVIEW") == "true":
         summary += ["", "Preview only. No approval request, tag or release."]

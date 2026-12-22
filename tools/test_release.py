@@ -69,60 +69,74 @@ class ReleaseTests(unittest.TestCase):
         run = {"id": 123, "head_sha": "a" * 40, "head_repository": {"full_name": promote.SLUG},
                "path": ".github/workflows/build.yml", "workflow_id": 42, "event": "push",
                "status": "completed", "conclusion": "success"}
-        artifact = {"name": promote.ARTIFACT, "id": 45, "expired": False}
+        names = dist.filenames("0.3.5-dev." + run["head_sha"][:12])
+        files = [{"name": name, "id": i, "expired": False} for i, name in enumerate(names.values(), 45)]
         responses = {"runs/123": run, "workflows/build.yml": {"id": 42},
-                     "runs/123/artifacts": {"artifacts": [artifact]}}
-        with patch.object(promote, "api", side_effect=responses.__getitem__), patch.object(promote, "git") as git:
-            self.assertEqual(promote.select_build("123"), (run, artifact))
-            git.assert_called_once_with("merge-base", "--is-ancestor", run["head_sha"], "HEAD")
+                     "runs/123/artifacts": {"artifacts": files}}
+        with patch.object(promote, "api", side_effect=responses.__getitem__), patch.object(promote, "git",
+                        return_value=b"0.3.5") as git:
+            expected = (run, dict(zip(dist.CONFIGS, files)))
+            self.assertEqual(promote.select_build("123"), expected)
+            git.assert_any_call("merge-base", "--is-ancestor", run["head_sha"], "HEAD")
+            for artifact in files:
+                self.assertEqual(promote.select_build(f"123/artifacts/{artifact['id']}"), expected)
+                with patch.dict(artifact, expired=True), self.assertRaises(ValueError):
+                    promote.select_build("123")
+            with self.assertRaises(ValueError):
+                promote.select_build("123/artifacts/999")
             for change in ({"head_repository": {"full_name": "fork/repo"}}, {"event": "pull_request"},
                            {"conclusion": "failure"}, {"workflow_id": 5}, {"head_sha": "main"}):
                 with patch.dict(run, change), self.assertRaises(ValueError):
                     promote.select_build("123")
-            with patch.dict(artifact, expired=True), self.assertRaises(ValueError):
-                promote.select_build("123")
 
     def test_promote_without_rebuilding(self):
         sha = "b" * 40
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in dist.DOCS:
+            for name in dist.NOTICES:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_bytes((ROOT / name).read_bytes())
             pin = root / "docs/releases" / (self.version + ".sha256")
             pin.parent.mkdir(parents=True)
             pin.write_text("0" * 64)
             with self.assertRaisesRegex(ValueError, "hardware build"):
-                dist.assemble(root / "final", "v" + self.version, self.version, sha,
-                              self.info, self.binary, root)
+                dist.package(root / "final", "v" + self.version, self.version, sha, self.pair, root)
             pin.write_text(hashlib.sha256(self.binary).hexdigest())
-            dist.assemble(root / "snapshot", None, self.version, sha, self.info, self.binary, root)
-            raw = io.BytesIO()
-            with zipfile.ZipFile(raw, "w") as archive:
-                for path in (root / "snapshot").iterdir():
-                    archive.write(path, path.name)
-            raw = raw.getvalue()
-            digest = "sha256:" + hashlib.sha256(raw).hexdigest()
-            files = promote.bundle(raw, digest, self.version, sha)
-            self.assertEqual(files, (self.info, self.binary))
-            for stage, tag in promote.plan(self.version, "auto", [], []).items():
-                dist.assemble(root / stage, tag, self.version, sha, *files, root=root)
-                archive = next((root / stage).glob("*.zip"))
-                with zipfile.ZipFile(archive) as z:
-                    self.assertEqual(z.read(archive.stem + "/SOURCE_COMMIT"), (sha + "\n").encode())
-                    for part, expected in zip(dist.PARTS, files):
-                        self.assertEqual(z.read(archive.stem + "/CSRUSBFixup.kext/" + part), expected)
-            for wrong in ((raw + b"!", digest, self.version, sha), (raw, digest, "1.2.3", sha),
-                          (raw, digest, self.version, "a" * 40)):
-                with self.assertRaises(ValueError):
-                    promote.bundle(*wrong)
+            snapshot = dist.package(root / "snapshot", None, self.version, sha, self.pair, root)
+            raw = {c: p.read_bytes() for c, p in snapshot.items()}
+            bundles = {c: dist.read_package(b, sha, root) for c, b in raw.items()}
+            self.assertEqual(bundles, self.pair)
+            for stage in ("alpha", "beta", "rc", "final"):
+                tag, = promote.plan(self.version, stage, [], []).values()
+                result = dist.package(root / stage, tag, self.version, sha, bundles, root)
+                self.assertEqual({c: f.read_bytes() for c, f in result.items()}, raw)
+                self.assertEqual({c: f.name for c, f in result.items()}, dist.filenames(tag[1:]))
+                hashes = {c: dist.sha256(b) for c, b in raw.items()}
+                notes = dist.release_notes(tag, sha, hashes, root)
+                for c, f in result.items():
+                    self.assertIn(f"/releases/download/{tag}/{f.name}", notes)
+                    self.assertIn(hashes[c], notes)
+            with self.assertRaises(ValueError):
+                dist.read_package(raw["Debug"], "a" * 40, root)
+            with patch.object(promote, "api", return_value=raw["Debug"]), self.assertRaises(ValueError):
+                promote.fetch({"id": 45, "digest": "sha256:" + dist.sha256(raw["Release"])})
+
+    def test_wrong_pair(self):
+        for bad in ({"Release": self.pair["Release"]}, {"Debug": self.pair["Debug"]},
+                    {"Release": self.pair["Debug"], "Debug": self.pair["Release"]},
+                    dict(self.pair, Debug=self.pair["Release"])):
+            with self.assertRaises(ValueError):
+                dist.verify_pair(self.version, bad)
 
     def setUp(self):
         self.version = (ROOT / "VERSION").read_text().strip()
         template = (ROOT / "src/CSRUSBFixup/Info.plist.in").read_text()
         self.info = template.replace("@VERSION@", self.version).replace(
             "@BUNDLE_ID@", "local.csrusbfixup.CSRUSBFixup").encode()
-        self.binary = struct.pack("<IIII", 0xfeedfacf, 0x01000007, 3, 11)
+        header = struct.pack("<IIII", 0xfeedfacf, 0x01000007, 3, 11)
+        self.binary = header + b"REL-035-2026-12-21\x00"
+        self.pair = {"Release": (self.info, self.binary),
+                     "Debug": (self.info, header + b"DBG-035-2026-12-21\x00")}
 
     def test_wrong_bundle(self):
         for field in ("CFBundleVersion", "CFBundleShortVersionString", "CFBundleExecutable",
@@ -138,17 +152,23 @@ class ReleaseTests(unittest.TestCase):
     def test_package(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            args = (out, self.version, self.version, "a" * 40, self.info, self.binary, "Test build")
-            archive = dist.package(*args)
-            with zipfile.ZipFile(archive) as z:
-                paths = {p.split("/", 1)[1] for p in z.namelist()}
-                expected = {*dist.DOCS, "SOURCE_COMMIT", "README.md",
-                            *("CSRUSBFixup.kext/" + p for p in dist.PARTS)}
-                self.assertEqual(paths, expected)
-                exe = archive.stem + "/CSRUSBFixup.kext/" + dist.PARTS[1]
-                self.assertEqual(z.getinfo(exe).external_attr >> 16, 0o100755)
-            self.assertEqual(archive.with_suffix(".zip.sha256").read_text(),
-                             f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+            args = (out, None, self.version, "a" * 40, self.pair)
+            packages = dist.package(*args)
+            self.assertEqual(set(out.iterdir()), set(packages.values()))
+            self.assertEqual(set(packages), {"Release", "Debug"})
+            for config, archive in packages.items():
+                self.assertTrue(archive.name.endswith("-" + config.upper() + ".zip"))
+                with zipfile.ZipFile(archive) as z:
+                    self.assertEqual(z.namelist(), ["CSRUSBFixup.kext/Contents/Info.plist",
+                                                    "CSRUSBFixup.kext/Contents/MacOS/CSRUSBFixup"])
+                    self.assertEqual(z.getinfo(dist.PATHS[1]).external_attr >> 16, 0o100755)
+                    for notice in dist.NOTICES:
+                        self.assertIn((ROOT / notice).read_bytes(), z.comment)
+                changed = io.BytesIO(archive.read_bytes())
+                with zipfile.ZipFile(changed, "a") as z:
+                    z.writestr("README.md", "unexpected")
+                with self.assertRaises(ValueError):
+                    dist.read_package(changed.getvalue(), "a" * 40)
             with self.assertRaises(FileExistsError):
                 dist.package(*args)
 
