@@ -31,3 +31,5 @@ The public ZIP is built from an explicit file list. It includes the Release exec
 Historical betas through 0.3.4 use the original saved executable and plist. The public packages replace machine-specific documents with publishable notes, source references and licenses. Their ZIP checksums therefore differ from the original lab archives.
 
 The compiler uses the most recent source or VERSION commit time for the build date embedded by Lilu. Use a full Git checkout for reproducible comparisons. An explicit SOURCE_DATE_EPOCH takes precedence. Check an executable hash against the original test record before claiming byte identity.
+
+To require the exact executable from a hardware trial, put its lowercase SHA-256 in a file beside the release notes with the same name and a .sha256 extension. The two 0.3.5 tags use this check. A mismatch stops publication.
