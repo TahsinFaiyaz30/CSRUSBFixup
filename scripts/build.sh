@@ -11,6 +11,12 @@ CONFIG="${1:-Release}"
 case "$CONFIG" in Release|Debug) ;; *) echo "usage: $0 [Release|Debug]" >&2; exit 2 ;; esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(cat "$ROOT/VERSION")"
+# Lilu embeds __DATE__ in VersionInfo. Tie it to the latest change to the
+# kext or its version so rebuilding a tag on a later day yields the same bytes.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ] && [ -e "$ROOT/.git" ]; then
+    epoch="$(git -C "$ROOT" log -1 --format=%ct -- src/CSRUSBFixup VERSION)"
+    if [[ "$epoch" =~ ^[0-9]+$ ]]; then export SOURCE_DATE_EPOCH="$epoch"; fi
+fi
 BUNDLE_ID="local.csrusbfixup.CSRUSBFixup"
 LILU="$ROOT/third_party/Lilu/Lilu"
 SDK="$ROOT/third_party/MacKernelSDK"

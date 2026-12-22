@@ -50,8 +50,8 @@ def package(out, name, version, commit, info, binary, notes, root=ROOT):
     files = {p: (root / p).read_bytes() for p in DOCS}
     files["SOURCE_COMMIT"] = (commit + "\n").encode()
     files["README.md"] = (notes.strip() + "\n\n" +
-                          f"[Source]({REPO}/tree/{commit}) · " +
-                          f"[Setup and rollback]({REPO}/blob/main/docs/install.md) · " +
+                          f"[Source]({REPO}/tree/{commit}) Â· " +
+                          f"[Setup and rollback]({REPO}/blob/main/docs/install.md) Â· " +
                           f"[Compatibility]({REPO}/blob/main/docs/compatibility.md)\n").encode()
     files.update({"CSRUSBFixup.kext/" + part: data for part, data in zip(PARTS, (info, binary))})
     with zipfile.ZipFile(target, "x") as archive:
@@ -84,13 +84,18 @@ def main():
     name = args.tag[1:] if args.tag else f"{version}-dev.{commit[:12]}"
     content = ROOT / "build/Release/CSRUSBFixup.kext"
     info, binary = [(content / path).read_bytes() for path in PARTS]
+    # If a release records a hardware-tested binary, never silently ship a
+    # different build under that tag. Snapshots are still available for review.
+    pin = ROOT / "docs/releases" / (name + ".sha256")
+    if pin.exists() and hashlib.sha256(binary).hexdigest() != pin.read_text().strip():
+        raise ValueError("Release executable differs from the recorded hardware build")
     notes_path = ROOT / "docs/releases" / (name + ".md")
     notes = (notes_path.read_text(encoding="utf-8").strip() if notes_path.exists() else
-             f"CSRUSBFixup **{name}** · {stage} build for x86_64 Sequoia 24H326 and USB 0A12:0001 revision 0x8891.")
+             f"CSRUSBFixup **{name}** Â· {stage} build for x86_64 Sequoia 24H326 and USB 0A12:0001 revision 0x8891.")
     notes += (f"\n\nBuilt from [`{commit[:12]}`]({REPO}/commit/{commit}). "
               "CI checks the kext and synthetic fixtures. Hardware observations apply only to the tested setup."
-              f"\n\nExecutable SHA-256 · `{hashlib.sha256(binary).hexdigest()}`\n\n"
-              f"[Test results]({REPO}/blob/main/docs/compatibility.md) · "
+              f"\n\nExecutable SHA-256 Â· `{hashlib.sha256(binary).hexdigest()}`\n\n"
+              f"[Test results]({REPO}/blob/main/docs/compatibility.md) Â· "
               f"[Precautions and rollback]({REPO}/blob/main/docs/install.md)\n")
     out = ROOT / "build/dist"
     package(out, name, version, commit, info, binary, notes)
