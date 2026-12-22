@@ -14,6 +14,8 @@ The [workflow](../.github/workflows/build.yml) builds x86_64 Release and Debug k
 | `v0.3.5-alpha.1`, `v0.3.5-beta.1`, `v0.3.5-rc.1` | Prerelease, excluded from Latest |
 | `v0.3.5` | Final release, marked Latest |
 
+The workflow uses the project name and tag as the title, for example `CSRUSBFixup v0.3.5-beta.1`. Start the notes with what changed. The packaging script adds links to final releases, pre-releases and all versions above the notes on GitHub.
+
 A tag does not change the version in Info.plist. For a new version, the following example illustrates the order of operations. Use the actual reviewed version and commit.
 
 ```sh

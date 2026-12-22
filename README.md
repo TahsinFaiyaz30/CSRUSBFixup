@@ -2,7 +2,7 @@
 
 [![Build and release](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
-[![Releases](https://img.shields.io/github/v/release/TahsinFaiyaz30/CSRUSBFixup?include_prereleases&label=build)](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases)
+[![Latest release](https://img.shields.io/github/v/release/TahsinFaiyaz30/CSRUSBFixup)](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases/latest)
 
 A Lilu plugin for **one CSR8510 A10 USB Bluetooth clone** on x86_64 macOS Sequoia 15.8.4 (24H326). It lets macOS handle pairing, BLE input, stereo audio and file transfers through its native Bluetooth stack.
 
@@ -11,7 +11,9 @@ I started this project after a USB dongle showed up in System Information but fa
 > [!WARNING]
 > **Experimental · 0.3.5 passed one of two warm starts.** The other start needed a physical replug and manual recovery. An earlier build also saw an unexplained system restart. Keep wired input and a separate bootable backup. Cold boot, sleep/wake and reliable unattended recovery remain unverified.
 
-[Download builds](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases) · [Check compatibility](docs/compatibility.md) · [Setup and rollback](docs/install.md) · [Report a result](https://github.com/TahsinFaiyaz30/CSRUSBFixup/issues/new/choose) · [Discussions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions)
+**Downloads** · [Latest release](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases/latest) · [Final releases](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases?q=prerelease%3Afalse) · [Pre-releases](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases?q=prerelease%3Atrue) · [All versions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases)
+
+[Check compatibility](docs/compatibility.md) · [Setup and rollback](docs/install.md) · [Report a result](https://github.com/TahsinFaiyaz30/CSRUSBFixup/issues/new/choose) · [Discussions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/discussions)
 
 ## Check the hardware first
 

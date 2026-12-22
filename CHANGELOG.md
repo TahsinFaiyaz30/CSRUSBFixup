@@ -1,5 +1,7 @@
 # Release history
 
+[Final releases](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases?q=prerelease%3Afalse) · [Pre-releases](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases?q=prerelease%3Atrue) · [All versions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases)
+
 The original kexts used numeric bundle versions. The GitHub beta suffix identifies the distribution channel. The version links below include the assets, source and checksums.
 
 | Version | Change | Hardware evidence |

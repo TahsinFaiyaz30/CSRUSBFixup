@@ -24,6 +24,13 @@ def channel(tag, version):
     return match[2] or "stable"
 
 
+def github_notes(notes):
+    releases = f"{REPO}/releases"
+    return (f"[Final releases]({releases}?q=prerelease%3Afalse) · "
+            f"[Pre-releases]({releases}?q=prerelease%3Atrue) · "
+            f"[All versions]({releases})\n\n{notes}")
+
+
 def verify_bundle(version, info, binary):
     plist = plistlib.loads(info)
     if (plist.get("CFBundleVersion") != version or
@@ -99,7 +106,7 @@ def main():
               f"[Precautions and rollback]({REPO}/blob/main/docs/install.md)\n")
     out = ROOT / "build/dist"
     package(out, name, version, commit, info, binary, notes)
-    (out / "release.md").write_bytes(notes.encode())
+    (out / "release.md").write_bytes(github_notes(notes).encode())
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
             print(f"channel={stage}", file=stream)

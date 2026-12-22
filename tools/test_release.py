@@ -18,6 +18,15 @@ class ReleaseTests(unittest.TestCase):
         for suffix, expected in (("", "stable"), ("-beta.1", "beta"), ("-rc.23", "rc"), ("-alpha.2", "alpha")):
             self.assertEqual(dist.channel("v0.3.5" + suffix, "0.3.5"), expected)
 
+    def test_github_notes(self):
+        notes = "USB startup timing\n\n> [!WARNING]\n> One of two warm starts passed.\n"
+        links, body = dist.github_notes(notes).split("\n\n", 1)
+        self.assertEqual(body, notes)
+        releases = f"{dist.REPO}/releases"
+        self.assertIn(f"[Final releases]({releases}?q=prerelease%3Afalse)", links)
+        self.assertIn(f"[Pre-releases]({releases}?q=prerelease%3Atrue)", links)
+        self.assertIn(f"[All versions]({releases})", links)
+
     def test_refusals(self):
         for tag in ("v1.0.0", "0.3.5", "v0.3.5-beta", "v0.3.5-rc.0", "v0.3.5-rc.01",
                     "v0.3.5/rc.2", "v0.3.5beta", "v0.3.5-beta.1\n", "v0.3.5+dirty", ""):
