@@ -1,0 +1,89 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: Build and test x86_64
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    outputs:
+      channel: ${{ steps.package.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check release source and tag
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          python3 -c 'import os, sys; sys.path.insert(0, "scripts"); import distribute as d; print(d.channel(os.environ["GITHUB_REF_NAME"], (d.ROOT / "VERSION").read_text().strip()))'
+      - name: Fetch pinned Lilu and MacKernelSDK sources
+        run: scripts/bootstrap.sh --build-only
+      - name: Compile Release and Debug
+        run: |
+          scripts/build.sh Release
+          scripts/build.sh Debug
+      - name: Check the Release kext, USB startup and offline fixtures
+        run: scripts/ci.sh
+      - name: Package the Release kext
+        id: package
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 -IB scripts/distribute.py --tag "$GITHUB_REF_NAME"
+          else
+            python3 -IB scripts/distribute.py
+          fi
+          (cd build/dist && shasum -a 256 -c ./*.zip.sha256)
+      - name: Save the verified package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CSRUSBFixup-x86_64
+          path: build/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: CSRUSBFixup-x86_64
+          path: dist
+      - name: Verify checksum and publish once
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        run: |
+          set -euo pipefail
+          zip="CSRUSBFixup-${GITHUB_REF_NAME#v}.zip"
+          sha256sum --check "$zip.sha256"
+          case "$CHANNEL" in
+            stable)    flags=(--latest) ;;
+            alpha|beta|rc) flags=(--prerelease --latest=false) ;;
+            *) echo "Unexpected release channel" >&2; exit 1 ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
+            --title "CSRUSBFixup $GITHUB_REF_NAME" --notes-file release.md
