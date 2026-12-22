@@ -1,37 +1,44 @@
 # Releasing CSRUSBFixup
 
-The [workflow](../.github/workflows/build.yml) builds x86_64 Release and Debug kexts on Intel macOS. Pull requests, pushes to main and manual runs produce a downloadable CI artifact only. A tag push can publish a release. Only the publish job has write access.
+[Build and test](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/build.yml) · [Promote a build](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/promote.yml) · [Published versions](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases)
 
-## Cut a release
+**Just testing?** Download `CSRUSBFixup-x86_64` from a successful build. The build has read access to the repository. It cannot tag a commit or publish a release. New build artifacts are retained for up to 90 days.
 
-1. Set `VERSION` to the numeric bundle version, for example `0.3.5`. Keep the version in sync with the reviewed test profile. Add notes under `docs/releases/` named after each intended tag without the leading `v`, for example `0.3.5-beta.1.md` and `0.3.5.md`.
-2. Verify the hardware notes and the rollback path. Run `scripts/test.sh` against the pinned daemon on the target build. Record exactly which hardware trials were completed.
-3. Merge to `main` and check the build. Tag the reviewed commit and push one tag at a time. The workflow refuses a version mismatch, malformed tag or commit outside main.
-4. For promotion, tag the same reviewed commit as the beta. Compare the executable hashes and verify the downloaded ZIP checksums. Never move a published tag to change its contents.
+## Approve a new version
 
-| Tag example | GitHub result |
-| --- | --- |
-| `v0.3.5-alpha.1`, `v0.3.5-beta.1`, `v0.3.5-rc.1` | Prerelease, excluded from Latest |
-| `v0.3.5` | Final release, marked Latest |
+When a push to `main` passes CI with a version above the latest final tag, GitHub automatically prepares the next beta and a final package from the same binary. The build can finish while the separate review waits.
 
-The workflow uses the project name and tag as the title, for example `CSRUSBFixup v0.3.5-beta.1`. Start the notes with what changed. The packaging script adds links to final releases, pre-releases and all versions above the notes on GitHub.
+1. Open **Review deployments** in the review run. Check the source commit, proposed tag and package.
+2. Select **pre-release** and choose **Approve and deploy** to publish the beta.
+3. When ready, approve **release** separately to promote the same build to final. Leave it pending or reject it to keep only the beta.
 
-A tag does not change the version in Info.plist. For a new version, the following example illustrates the order of operations. Use the actual reviewed version and commit.
+Each approval covers one tag. Ignoring a request creates nothing. Rejecting a request stops that publication. Pull requests, manual test builds and pushes for an already released version never request automatic publication. Pushing a tag does not start a release.
 
-```sh
-git tag -a v0.3.6-beta.1 -m "0.3.6 beta 1" origin/main
-git push origin refs/tags/v0.3.6-beta.1
-# After verifying the prerelease
-git tag -a v0.3.6 -m "0.3.6" 'v0.3.6-beta.1^{commit}'
-git push origin refs/tags/v0.3.6
-```
+## Choose a different build or channel
 
-## Contents and checks
+Open [Promote a build](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/promote.yml) and select **Run workflow** on `main`. Choose **alpha**, **beta**, **rc** or **final**. Leave the build field empty for the latest successful main build. For an older one, paste the build link, artifact link, run ID from its summary or `artifact:ID`.
 
-The public ZIP is built from an explicit file list. It includes the Release executable, Info.plist, source commit, notes, license and third-party terms. CI verifies the Mach-O type, architecture, bundle identity, version, patch contexts, page digests in the kext, offline USB behavior, archive contents and ZIP checksum. Only the exact target can run the full daemon suite. CI never installs a kext or modifies an EFI.
+Choose **Preview only** to inspect the package without a publication request. Otherwise GitHub asks for approval for the selected channel. A direct final request can use the same build as a previous beta. You never need to create a tag by hand.
+
+| Choice | Example tag | GitHub result |
+| --- | --- | --- |
+| alpha, beta, rc | `v0.3.6-alpha.1`, `v0.3.6-beta.2`, `v0.3.6-rc.1` | Next number for that channel, marked Pre-release |
+| final | `v0.3.6` | Final release, marked Latest if newer |
+
+The version comes from `VERSION` at the build commit and must match both version fields in the kext. Promotion reuses the executable and Info.plist. The ZIP name, notes and checksum reflect the channel. Release titles use the project name and tag, such as `CSRUSBFixup v0.3.6-beta.1`.
+
+## Publication checks
+
+The [promotion workflow](../.github/workflows/promote.yml) accepts unexpired artifacts from successful push or manual runs of this repository’s build workflow. The source commit must be in the history of `main`. The workflow verifies the artifact digest, ZIP checksum, source commit and kext identity. It reads the selected build as data and never runs code from the archive.
+
+Only the [publishing job](../.github/workflows/publish.yml) can write tags and releases. Its two GitHub environments, `pre-release` and `release`, allow only `main` and require a review by `@TahsinFaiyaz30`. Admin bypass is off. The job also checks GitHub’s approval record for that run and environment before creating a tag. It refuses to move an existing tag. For a fresh review, start a new promotion instead of rerunning an old approval.
+
+Add optional notes at `docs/releases/0.3.6-beta.1.md` or `docs/releases/0.3.6.md` before building. Describe what changed, which hardware was tested and any failures. The workflow adds release filters above the notes. To require a hardware-tested executable, put its lowercase SHA-256 in a matching `.sha256` file. A mismatch stops packaging.
+
+CI builds Release and Debug on Intel macOS, runs offline fixtures and checks the Release kext. Only the exact target can run the full signed daemon suite using `scripts/test.sh`. CI never installs a kext or modifies an EFI.
+
+## Historical builds
 
 Historical betas through 0.3.4 use the original saved executable and plist. The public packages replace machine-specific documents with publishable notes, source references and licenses. Their ZIP checksums therefore differ from the original lab archives.
 
 The compiler uses the most recent source or VERSION commit time for the build date embedded by Lilu. Use a full Git checkout for reproducible comparisons. An explicit SOURCE_DATE_EPOCH takes precedence. Check an executable hash against the original test record before claiming byte identity.
-
-To require the exact executable from a hardware trial, put its lowercase SHA-256 in a file beside the release notes with the same name and a .sha256 extension. The two 0.3.5 tags use this check. A mismatch stops publication.

@@ -1,6 +1,6 @@
 # CSRUSBFixup
 
-[![Build and release](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/build.yml)
+[![Build and test](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/TahsinFaiyaz30/CSRUSBFixup/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/TahsinFaiyaz30/CSRUSBFixup)](https://github.com/TahsinFaiyaz30/CSRUSBFixup/releases/latest)
 

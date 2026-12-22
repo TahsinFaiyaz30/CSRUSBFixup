@@ -1,0 +1,113 @@
+name: Promote a build
+run-name: >-
+  ${{ github.event_name == 'workflow_run' && format('Review build #{0}', github.event.workflow_run.run_number) ||
+  format('{0} · {1}', inputs.preview && 'Preview' || 'Request approval', inputs.channel) }}
+
+on:
+  workflow_run:
+    workflows: [Build and test]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release type
+        type: choice
+        options: [beta, alpha, rc, final]
+        default: beta
+        required: true
+      build:
+        description: "Build or artifact link, or run ID (empty = latest successful main build)"
+        type: string
+        required: false
+      preview:
+        description: Preview only, without requesting approval
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  prepare:
+    name: Verify the build and prepare release notes
+    if: >-
+      github.repository == 'TahsinFaiyaz30/CSRUSBFixup' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_sha == github.sha))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      pre: ${{ steps.plan.outputs.pre }}
+      final: ${{ steps.plan.outputs.final }}
+      pre_id: ${{ steps.pre.outputs.artifact-id }}
+      final_id: ${{ steps.final.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Read the original build and verify its source, version and checksums
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.build }}
+          CHANNEL: ${{ github.event_name == 'workflow_run' && 'auto' || inputs.channel }}
+          PREVIEW: ${{ inputs.preview }}
+        run: python3 -IB scripts/promote.py
+      - name: Save pre-release for review
+        if: steps.plan.outputs.pre != ''
+        id: pre
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-${{ steps.plan.outputs.pre }}
+          path: build/review/pre/
+          if-no-files-found: error
+          retention-days: 60
+      - name: Save final package for review
+        if: steps.plan.outputs.final != ''
+        id: final
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-${{ steps.plan.outputs.final }}
+          path: build/review/final/
+          if-no-files-found: error
+          retention-days: 60
+
+  prerelease:
+    name: Pre-release ${{ needs.prepare.outputs.pre }}
+    needs: prepare
+    if: ${{ !inputs.preview && needs.prepare.outputs.pre != '' }}
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.prepare.outputs.pre }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      artifact: ${{ needs.prepare.outputs.pre_id }}
+      final: false
+
+  final:
+    name: Final release ${{ needs.prepare.outputs.final }}
+    needs: [prepare, prerelease]
+    if: >-
+      ${{ !cancelled() && !inputs.preview && needs.prepare.result == 'success' &&
+      needs.prepare.outputs.final != '' &&
+      (needs.prerelease.result == 'success' ||
+       (needs.prepare.outputs.pre == '' && needs.prerelease.result == 'skipped')) }}
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.prepare.outputs.final }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      artifact: ${{ needs.prepare.outputs.final_id }}
+      final: true
